@@ -1,0 +1,40 @@
+# Local secrets and credentials
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Personal financial data, exports and local databases
+data/
+imports/
+exports/
+backups/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.csv
+*.ofx
+*.qfx
+*.qif
+*.pdf
+*.log
+
+# Editors and generated output
+.idea/
+.vs/
+*.user
+bin/
+obj/
+node_modules/
+dist/
+.venv/
+__pycache__/
+.DS_Store
+Thumbs.db
