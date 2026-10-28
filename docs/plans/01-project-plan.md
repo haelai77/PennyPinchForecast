@@ -6,6 +6,8 @@
 
 One private dashboard that answers: **what did I spend, what cash is available, and what could the next few weeks look like?** Runs from the owner's laptop when awake, with an eventual separate hostname under the existing domain.
 
+**Bank-data budget: ongoing £0.** Provider selection must satisfy both cost and actual Chase UK/first direct coverage. Free sandbox access or a short live trial does not satisfy this requirement. See the [free-provider comparison](../research/05-free-provider-comparison.md).
+
 ## Proposed architecture
 
 | Component | Initial direction | Reason |
@@ -23,7 +25,7 @@ Confirm the stack before implementation; no packages, versions or scaffolding ha
 
 | Phase | Deliverable | Done when |
 | --- | --- | --- |
-| **0. Feasibility** | Bank coverage and hosting decisions | Actual GB personal AIS coverage is recorded for each bank; hostname and DNS authority are known. |
+| **0. Feasibility** | Free-provider and hosting decisions | Eligibility, ongoing £0 cost and actual coverage are recorded for each target bank; otherwise choose an import fallback. Hostname and DNS authority are known. |
 | **1. Local ledger** | Imports/manual input, accounts, categories, transactions | Reimport is safe; account totals reconcile; private data stay outside Git. |
 | **2. Bank sync** | First proven bank, then second | Real balances/history reconcile; expiry, duplicates, partial failures and reconnects are handled. Missing banks retain an import path. |
 | **3. Cash forecast** | Payday/bill calendar and scenario chart | Every projection can be traced to data and assumptions; transfers are excluded from spending; freshness is visible. |
@@ -46,7 +48,7 @@ Preserve enough source metadata to reconcile changes. Avoid binary floating-poin
 
 ## First bounded investigation after this research
 
-1. Check Enable Banking's current personal terms and authenticated directory for both actual banks.
+1. Check GoCardless new-user access and ongoing £0 eligibility, given its official listing of both banks; also resolve Enable Banking's free hosted UK availability and Chase coverage. Consider Yapily only as a limited trial. Do not build a connector until its access conditions are established.
 2. Confirm account products, history depth, renewal requirements and limits; record results without copying real financial data into documentation.
 3. Inspect actual export options as fallback; choose a canonical import shape.
 4. Confirm domain, authoritative DNS provider and hostname; document required future changes before making them.

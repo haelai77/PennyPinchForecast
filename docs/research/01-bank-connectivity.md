@@ -1,6 +1,16 @@
 # Chase UK and first direct connectivity
 
-**Checked: 28 October 2026. Recommendation: investigate Enable Banking first; preserve an import fallback.**
+**Checked: 28 October 2026. Requirement: free live access to Chase UK and first direct.**
+
+## Recommended provider checks
+
+Start with the [free-provider comparison](05-free-provider-comparison.md), which separates cost, eligibility and evidence for each target bank.
+
+1. **GoCardless Bank Account Data:** both banks appear in its official coverage sheet. Confirm new-user access and ongoing £0 terms before choosing it.
+2. **Enable Banking:** free personal linked-account access is documented, and a first direct integration is announced. Its public account-linking list currently omits UK banks, so free UK access and Chase coverage remain unresolved.
+3. **Yapily:** both banks appear on its official status directory. Treat its documented live trial as a limited evaluation option, not an ongoing free feed; personal eligibility also needs checking.
+
+**No ongoing free provider for both banks is confirmed yet.** The comparison contains the evidence and exact next checks; none of these suggestions requires committing to an implementation now.
 
 ## Direct bank access
 
@@ -11,13 +21,15 @@
 
 **Design conclusion:** use an established account-information provider rather than pursuing direct regulated onboarding for a hobby app. This conclusion concerns the documented access routes; it is not an assessment of every possible regulatory arrangement.
 
-## Provider shortlist
+## Production access versus free testing
 
 | Route | Evidence | Decision |
 | --- | --- | --- |
-| **Enable Banking** | Terms allow production access to linked accounts for private individuals' personal use, free within those terms; linked-account counts may be limited. [Terms](https://enablebanking.com/terms/) | **First candidate**, conditional on actual bank/account coverage. |
+| **Enable Banking** | Terms allow production access to linked accounts for private individuals' personal use, free within those terms; linked-account counts may be limited. [Terms](https://enablebanking.com/terms/) | **Conditional free candidate**. First direct integration is documented; free hosted UK access and Chase coverage are not established. |
 | **TrueLayer** | Official support explicitly excludes personal, hobbyist and non-commercial projects from production, including single-user access to one's own accounts. [Production eligibility](https://support.truelayer.com/hc/en-us/articles/51026317780881-Can-I-get-production-access-for-a-personal-project-I-built-in-Sandbox) | **Reject for this use case** under current policy. A sandbox is not a path to personal live access. |
-| **GoCardless Bank Account Data** | Public docs describe balances/transactions, portal credentials and bank-specific limits. [Overview](https://docs.gocardless.com/docs/bank-account-data) | **Reserve candidate**. Current new-user eligibility, price and both banks' coverage were not verified; do not assume old free-tier tutorials still apply. |
+| **GoCardless Bank Account Data** | Its official coverage sheet lists both target banks as supporting private accounts. [Coverage sheet](https://docs.google.com/spreadsheets/d/1EZ5n7QDGaRIot5M86dwqd5UFSGEDTeTRzEq3D9uEDkM/edit) | **First bank-match check**. New-user eligibility and ongoing free terms remain unverified. |
+| **Yapily** | Official status directory lists both target banks; website terms describe limited live evaluation. [Directory](https://status-institutions.yapily.com/), [Terms](https://www.yapily.com/legal/website-terms-of-use) | **Trial-only alternative**, subject to personal eligibility; not a verified ongoing free option. |
+| **Plaid / Salt Edge** | Free offerings have regional or test-environment restrictions. | **Exclude from confirmed £0 UK live options**; see [comparison and sources](05-free-provider-comparison.md). |
 | **Manual imports** | App can support an agreed tabular format independently of provider access. | **Fallback design**; first verify what each bank actually lets you export. Do not promise native CSV support from either bank yet. |
 
 ## What to prove with Enable Banking
@@ -32,7 +44,9 @@ Restricted production activation requires linking your own accounts in the contr
 
 The authenticated `GET /aspsps` endpoint accepts country, user type and service filters. Directory access requires an application-signed JWT; this research did not create credentials or call it. [API reference](https://enablebanking.com/docs/api/reference/)
 
-## Proposed connection flow
+## Illustrative Enable Banking connection flow
+
+This illustrates one candidate; it does not mean the provider has been selected or UK restricted-mode access established.
 
 ```mermaid
 sequenceDiagram
