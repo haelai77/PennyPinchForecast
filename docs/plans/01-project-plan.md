@@ -1,6 +1,6 @@
 # Project plan
 
-**Prepared: 28 October 2026 · Proposed next work, not implemented.**
+**Updated: 30 October 2026 · Proposed next work, not implemented.**
 
 ## Product goal
 
@@ -48,7 +48,7 @@ Preserve enough source metadata to reconcile changes. Avoid binary floating-poin
 
 ## First bounded investigation after this research
 
-1. Check GoCardless new-user access and ongoing £0 eligibility, given its official listing of both banks; also resolve Enable Banking's free hosted UK availability and Chase coverage. Consider Yapily only as a limited trial. Do not build a connector until its access conditions are established.
+1. Resolve Enable Banking's free hosted UK eligibility and target-bank coverage. Add other providers only when ongoing free live terms are documented. If no free connection is confirmed, use imports; do not substitute a paid provider or temporary trial.
 2. Confirm account products, history depth, renewal requirements and limits; record results without copying real financial data into documentation.
 3. Inspect actual export options as fallback; choose a canonical import shape.
 4. Confirm domain, authoritative DNS provider and hostname; document required future changes before making them.
