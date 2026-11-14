@@ -2,6 +2,7 @@
 
 | Directory | Purpose |
 | --- | --- |
+| [database/](database/README.md) | Local PostgreSQL setup, Compose example and volume usage. |
 | [plans/](plans/README.md) | Development plan and the complete bank connection flow. |
 | [research/](research/README.md) | Findings on bank access, hosting, investments and forecasting. |
 

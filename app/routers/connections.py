@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.app_settings import Settings, get_settings
 from app.integrations.truelayer import exchange_code
-
 router = APIRouter(prefix="/connections", tags=["Connections"])
 
 
@@ -104,6 +103,6 @@ async def truelayer_callback(
         return callback_result("Could not reach TrueLayer. Start a new connection and retry.", 502)
     except ValueError:
         return callback_result("TrueLayer returned an unexpected token response. Reconnect.", 502)
-    # Temporary single-user storage. Restarting the server clears these tokens.
+    # Temporary single-user storage; restarting the server clears these tokens.
     request.app.state.truelayer_tokens = tokens
     return callback_result("Bank connected. Tokens are stored in backend memory until restart.", 200)

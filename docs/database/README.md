@@ -1,0 +1,70 @@
+# Local PostgreSQL
+
+Planned setup: FastAPI runs in WSL and connects to a PostgreSQL container through `localhost:5432`. A Docker named volume preserves database files across container recreation. The container and app database integration are not configured yet.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `compose.yaml` (to write at the repo root) | Defines the database container, health check and persistent volume. |
+| `.env.example` | Documents the database password and application connection URL. |
+| `.env` | Holds your private values; ignored by Git. |
+
+Keep Compose at the root for this small project. Use a `docker/` directory later if extra Dockerfiles, configuration or scripts justify it. No custom Dockerfile is needed to run the official PostgreSQL image.
+
+## Compose example to type out
+
+```yaml
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: pennypinch
+      POSTGRES_DB: pennypinch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pennypinch -d pennypinch"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+```
+
+- `services` defines the containers; `db` is our service name.
+- `image` chooses the official PostgreSQL image and fixes its major version.
+- `environment` passes initial database settings into the container. `${...:?message}` requires a nonempty value from the shell or `.env`.
+- `ports` maps host port 5432 to container port 5432, bound to localhost.
+- The service's `volumes` entry mounts persistent storage inside PostgreSQL. The bottom `volumes` section declares that named volume; Docker manages its location.
+- `healthcheck` checks whether PostgreSQL is accepting connections.
+
+PostgreSQL 18 uses the volume mount `/var/lib/postgresql`; older examples commonly use `/var/lib/postgresql/data`. Initial database variables take effect when the data directory is empty; editing `.env` later does not automatically change an existing database password.
+
+## Local environment
+
+Copy the database settings from `.env.example` into your existing `.env` without replacing your TrueLayer settings. Use the same password in both database settings. URL-encode special characters in the password inside `DATABASE_URL`.
+
+`DATABASE_URL` is intended for SQLAlchemy with the Psycopg driver; neither is wired into the app yet. If FastAPI is containerised later, its database host would be `db`, rather than `localhost`.
+
+## Commands (after writing compose.yaml)
+
+```bash
+docker compose config --quiet
+docker compose up -d db
+docker compose ps
+docker compose logs db
+docker compose exec db psql -U pennypinch -d pennypinch
+```
+
+`docker compose down` removes the container and network while preserving the named volume. `docker compose down -v` also deletes the volume and database contents. A volume provides persistence, not backups.
+
+## References
+
+- [Compose file layout](https://docs.docker.com/compose/intro/compose-application-model/)
+- [Compose environment interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
+- [Official PostgreSQL image and volume layout](https://hub.docker.com/_/postgres)

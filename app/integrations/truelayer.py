@@ -1,9 +1,12 @@
+import logging
 from datetime import UTC, datetime, timedelta
 
 import httpx
 from pydantic import BaseModel, Field, SecretStr
 
 from app.app_settings import Settings
+
+logger = logging.getLogger(__name__)
 
 
 # note the naming conventions, pascal case for class names and snake case for function names as of pep 8 
@@ -35,5 +38,31 @@ async def exchange_code(code: str, settings: Settings) -> TrueLayerTokens:
                 "code": code,
             },
         )
+        if not response.is_success:
+            # Log only OAuth error fields, never the full body or request credentials.
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+
+            details = []
+            for field in ("error", "error_description"):
+                value = payload.get(field)
+                if not isinstance(value, str):
+                    value = "not provided"
+                for sensitive in (code, settings.truelayer_client_secret.get_secret_value()):
+                    if sensitive:
+                        value = value.replace(sensitive, "[REDACTED]")
+                # Bound external text and keep each log entry on one line.
+                details.append(" ".join(value.split())[:500])
+
+            logger.warning(
+                "TrueLayer token exchange failed: HTTP %s; error=%s; description=%s",
+                response.status_code,
+                *details,
+            )
+
         response.raise_for_status()
         return TrueLayerTokens.model_validate(response.json()) # basemodel parent class for TrueLayerTokens allows for deserialisation as well as validation of responses. 
