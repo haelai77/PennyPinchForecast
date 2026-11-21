@@ -1,18 +1,18 @@
 # Local PostgreSQL
 
-Planned setup: FastAPI runs in WSL and connects to a PostgreSQL container through `localhost:5432`. A Docker named volume preserves database files across container recreation. The container and app database integration are not configured yet.
+Local setup: FastAPI runs in WSL and connects to the PostgreSQL container defined in `compose.yaml` through `localhost:5432`. A Docker named volume preserves database files across container recreation. The app's database integration is not configured yet. Production uses Neon instead; see the [deployment plan](../plans/03-deployment-architecture.md).
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `compose.yaml` (to write at the repo root) | Defines the database container, health check and persistent volume. |
+| `compose.yaml` (repo root) | Defines the database container, health check and persistent volume. |
 | `.env.example` | Documents the database password and application connection URL. |
 | `.env` | Holds your private values; ignored by Git. |
 
 Keep Compose at the root for this small project. Use a `docker/` directory later if extra Dockerfiles, configuration or scripts justify it. No custom Dockerfile is needed to run the official PostgreSQL image.
 
-## Compose example to type out
+## Compose file
 
 ```yaml
 services:
@@ -51,7 +51,7 @@ Copy the database settings from `.env.example` into your existing `.env` without
 
 `DATABASE_URL` is intended for SQLAlchemy with the Psycopg driver; neither is wired into the app yet. If FastAPI is containerised later, its database host would be `db`, rather than `localhost`.
 
-## Commands (after writing compose.yaml)
+## Commands
 
 ```bash
 docker compose config --quiet
