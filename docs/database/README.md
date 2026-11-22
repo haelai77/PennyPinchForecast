@@ -1,6 +1,6 @@
 # Local PostgreSQL
 
-Local setup: FastAPI runs in WSL and connects to the PostgreSQL container defined in `compose.yaml` through `localhost:5432`. A Docker named volume preserves database files across container recreation. The app's database integration is not configured yet. Production uses Neon instead; see the [deployment plan](../plans/03-deployment-architecture.md).
+Local setup: FastAPI runs in WSL and connects to the PostgreSQL container defined in `compose.yaml` through `localhost:5432`. A Docker named volume preserves database files across container recreation. The schema is managed with Alembic; routes do not use the database yet. Production uses Neon instead; see the [deployment plan](../plans/03-deployment-architecture.md).
 
 ## Files
 
@@ -49,7 +49,7 @@ PostgreSQL 18 uses the volume mount `/var/lib/postgresql`; older examples common
 
 Copy the database settings from `.env.example` into your existing `.env` without replacing your TrueLayer settings. Use the same password in both database settings. URL-encode special characters in the password inside `DATABASE_URL`.
 
-`DATABASE_URL` is intended for SQLAlchemy with the Psycopg driver; neither is wired into the app yet. If FastAPI is containerised later, its database host would be `db`, rather than `localhost`.
+`DATABASE_URL` is read by `app/db.py` and `alembic/env.py` (async SQLAlchemy with the Psycopg driver). If FastAPI is containerised later, its database host would be `db`, rather than `localhost`.
 
 ## Commands
 
@@ -60,6 +60,67 @@ docker compose ps
 docker compose logs db
 docker compose exec db psql -U pennypinch -d pennypinch
 ```
+
+## Schema
+
+Defined in `app/models.py`; created by `alembic/versions/0001_initial_schema.py`.
+
+```mermaid
+erDiagram
+  connections ||--o{ accounts : has
+  accounts ||--o{ balance_snapshots : has
+  accounts ||--o{ transactions : has
+  connections {
+    bigint id PK
+    varchar provider
+    text access_token "encrypted (step 2)"
+    text refresh_token "encrypted, nullable"
+    timestamptz access_token_expires_at
+    timestamptz consent_expires_at "nullable"
+    timestamptz last_synced_at "nullable"
+  }
+  accounts {
+    bigint id PK
+    bigint connection_id FK
+    varchar provider_account_id UK "unique per connection"
+    varchar kind "account or card"
+    varchar display_name
+    varchar currency
+  }
+  balance_snapshots {
+    bigint id PK
+    bigint account_id FK
+    numeric current "19,4"
+    numeric available "19,4, nullable"
+    timestamptz as_of
+  }
+  transactions {
+    bigint id PK
+    bigint account_id FK
+    varchar provider_transaction_id UK "unique per account"
+    timestamptz booked_at
+    numeric amount "19,4, negative = money out"
+    varchar category "nullable"
+    boolean is_pending
+    jsonb raw "original provider payload"
+  }
+  oauth_attempts {
+    varchar state_hash PK "SHA-256 of OAuth state"
+    timestamptz expires_at
+  }
+```
+
+Some columns are omitted for readability (timestamps, currency on child tables, descriptive fields). Deleting a connection cascades to its accounts, balances and transactions. `oauth_attempts` is standalone: each row is a pending bank authorisation, deleted when the callback uses it.
+
+## Schema migrations
+
+```bash
+uv run alembic upgrade head
+uv run alembic check
+uv run alembic revision --autogenerate -m "describe change"
+```
+
+`upgrade head` creates or updates the tables. `check` reports any difference between `app/models.py` and the database. After changing models, autogenerate a revision and review it before committing.
 
 `docker compose down` removes the container and network while preserving the named volume. `docker compose down -v` also deletes the volume and database contents. A volume provides persistence, not backups.
 
