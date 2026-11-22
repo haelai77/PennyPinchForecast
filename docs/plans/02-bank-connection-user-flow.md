@@ -88,12 +88,13 @@ The latest successful connection replaces the previous one. Restarting the proce
 sequenceDiagram
     actor User
     participant Browser as Frontend / browser
-    participant API as FastAPI on laptop
+    participant API as FastAPI
     participant TL as TrueLayer
     participant Bank as Bank app / website
     User->>Browser: Click Connect bank
     Browser->>API: GET /connections/truelayer/start
     API->>API: Remember state and expiry
+    Note over API: Step 2: insert SHA-256 of state into oauth_attempts
     API-->>Browser: 302 redirect + state cookie
     Browser->>TL: Open auth URL with state
     TL-->>Browser: Bank selection and consent
@@ -103,11 +104,37 @@ sequenceDiagram
     TL-->>Browser: Redirect to callback with code + state
     Browser->>API: GET callback with code, state and cookie
     API->>API: Validate and consume attempt
+    Note over API: Step 2: DELETE … RETURNING from oauth_attempts
     API->>TL: POST /connect/token with code and app credentials
     TL-->>API: Access token, expiry and refresh token
     API->>API: Validate and store tokens in memory
+    Note over API: Step 2: encrypt and save to connections
     API-->>Browser: Success JSON; clear state cookie
 ```
+
+The three notes mark what step 2 changes: state and tokens move from process memory into the database, so restarts no longer lose them. See the [database schema](../database/README.md#schema).
+
+## Owner authentication — planned
+
+The flow above authorises the **app** to read bank data. It does not check who is using the app: today anyone who can reach `/connections/truelayer/start` could connect their own bank and replace the stored tokens. That is acceptable only while the server is bound to localhost.
+
+Before deployment, private routes get two layers ([deployment plan](03-deployment-architecture.md)):
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant CF as Cloudflare Access
+    participant API as FastAPI (private routes)
+    Browser->>CF: Request private route
+    CF-->>Browser: Sign-in (e.g. one-time email code)
+    Browser->>CF: Signed in as owner
+    CF->>API: Forward request + Cf-Access-Jwt-Assertion header
+    API->>API: Verify JWT signature, audience and owner email
+    API-->>Browser: Financial data (or 403 if verification fails)
+```
+
+1. **Cloudflare Access** allows only the owner's identity through to private paths, at Cloudflare's edge.
+2. **The app verifies the Access token** on every private request, so traffic that bypasses Cloudflare still gets nothing. Public demo routes skip both layers.
 
 ## 8. Frontend requests bank data — planned
 

@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     truelayer_client_id: str = ""
     truelayer_client_secret: SecretStr = SecretStr("")
     truelayer_redirect_uri: str = "https://console.truelayer.com/redirect-page"
+    # SQLAlchemy URL using the psycopg driver, e.g. postgresql+psycopg://user:pw@host:5432/db
+    database_url: SecretStr = SecretStr("")
 
 
 @lru_cache
