@@ -1,0 +1,64 @@
+"""Bank connections: one row per (provider, bank).
+
+Functions take plain values (tokens already encrypted) and don't commit.
+"""
+
+from datetime import datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import Connection
+
+
+async def upsert_connection(
+    session: AsyncSession,
+    *,
+    provider: str,
+    bank_id: str,
+    bank_name: str | None,
+    access_token: str,
+    refresh_token: str | None,
+    access_token_expires_at: datetime,
+    consent_expires_at: datetime | None,
+) -> Connection:
+    """Insert the bank's connection, or replace its tokens if the bank was connected before."""
+    stmt = insert(Connection).values(
+        provider=provider,
+        bank_id=bank_id,
+        bank_name=bank_name,
+        access_token=access_token,
+        refresh_token=refresh_token,
+        access_token_expires_at=access_token_expires_at,
+        consent_expires_at=consent_expires_at,
+    )
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[Connection.provider, Connection.bank_id],
+        set_={
+            "bank_name": stmt.excluded.bank_name,
+            "access_token": stmt.excluded.access_token,
+            # Keep the stored refresh token if the new exchange didn't return one.
+            "refresh_token": func.coalesce(stmt.excluded.refresh_token, Connection.refresh_token),
+            "access_token_expires_at": stmt.excluded.access_token_expires_at,
+            "consent_expires_at": stmt.excluded.consent_expires_at,
+            "updated_at": func.now(),
+        },
+    ).returning(Connection)
+    connection = await session.scalar(stmt, execution_options={"populate_existing": True})
+    assert connection is not None  # RETURNING always yields the inserted or updated row
+    return connection
+
+
+async def get_connection_for_update(session: AsyncSession, connection_id: int) -> Connection | None:
+    """Load a connection and lock its row until the transaction ends.
+
+    Uses FOR NO KEY UPDATE: it blocks other writers to this row but not inserts of rows that
+    reference it (accounts, transactions), so a sync in progress can't deadlock a refresh.
+    """
+    return await session.scalar(
+        select(Connection)
+        .where(Connection.id == connection_id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
