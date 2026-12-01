@@ -1,4 +1,6 @@
-from collections.abc import AsyncIterator
+"""Async database access: shared engine and pool, session factory, per-request session."""
+
+from collections.abc import AsyncGenerator
 from functools import lru_cache
 
 from sqlalchemy.ext.asyncio import (
@@ -8,7 +10,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.app_settings import get_settings
+from app.core.config import get_settings
 
 
 @lru_cache
@@ -23,10 +25,11 @@ def get_engine() -> AsyncEngine:
 
 @lru_cache
 def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
+    """The shared session factory; expire_on_commit=False keeps objects readable after commit."""
     return async_sessionmaker(get_engine(), expire_on_commit=False)
 
 
-async def get_session() -> AsyncIterator[AsyncSession]:
+async def get_session() -> AsyncGenerator[AsyncSession]:
     """FastAPI dependency: one session per request."""
     async with get_sessionmaker()() as session:
         yield session

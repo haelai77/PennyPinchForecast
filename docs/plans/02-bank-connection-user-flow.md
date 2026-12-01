@@ -1,6 +1,6 @@
 # Bank connection: full user flow
 
-Updated: 2 November 2026. Scope: TrueLayer Data API v1, using the Live environment.
+Updated: 22 November 2026. Scope: TrueLayer Data API v1, using the Live environment.
 
 The browser navigates through TrueLayer and the bank. FastAPI receives the callback and exchanges the authorisation code directly with TrueLayer. Bank tokens stay on the backend.
 
@@ -10,10 +10,11 @@ The browser navigates through TrueLayer and the bank. FastAPI receives the callb
 | --- | --- |
 | Frontend Connect bank button | Planned; open `/connections/truelayer/start` directly for now |
 | Start endpoint and state checks | Implemented in `app/routers/connections.py` |
-| Callback and token exchange | Implemented; tested with simulated responses |
+| Callback and token exchange | Implemented; covered by automated tests in `tests/` |
 | Live first direct transactions | Previously confirmed manually through PowerShell; this does not prove the callback flow has been tested live |
-| Token storage | One connection in process memory; restart/reload clears it |
-| Accounts/transactions endpoints, refresh, database and sync | Planned |
+| OAuth attempts and token storage | In Postgres: hashed state in `oauth_attempts`; Fernet-encrypted tokens in `connections`, one row per bank. Survives restarts |
+| Token refresh | Implemented in `app/services/tokens.py`; used once sync exists |
+| Accounts/transactions endpoints and sync | Planned |
 | Cloudflare Tunnel and application login | Planned; keep this development server local until protection is implemented |
 
 ## 1. User clicks Connect bank
@@ -28,7 +29,7 @@ Use a normal link or browser navigation, rather than fetching this endpoint as J
 
 ## 2. Backend starts a connection attempt
 
-FastAPI generates a random `state`, remembers its expiry in `app.state.truelayer_oauth_attempts`, and sets a matching HTTP-only browser cookie. The attempt lasts ten minutes, a timeout chosen by this app.
+FastAPI generates a random `state`, saves its SHA-256 hash and expiry in the `oauth_attempts` table, and sets a matching HTTP-only browser cookie. The attempt lasts ten minutes, a timeout chosen by this app.
 
 It responds with a `302` redirect to `https://auth.truelayer.com/`, including:
 
@@ -60,13 +61,13 @@ This initial OAuth callback is a browser request to FastAPI, not a background ba
 
 ## 5. Backend validates the attempt
 
-The callback checks that the returned state matches the cookie and an unexpired server-side entry. It removes that entry before the exchange, so a repeated callback is rejected.
+The callback checks that the returned state matches the cookie and an unexpired row in `oauth_attempts`. It deletes that row in one statement (`DELETE … RETURNING`) before the exchange, so a repeated or concurrent callback is rejected.
 
 It also handles cancelled approval, a missing code and missing configuration. The result clears the state cookie and includes `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
 ## 6. Backend exchanges the code for tokens
 
-`app/integrations/truelayer.py` sends a form-encoded request directly to:
+`app/integrations/truelayer/auth.py` sends a form-encoded request directly to:
 
 ```text
 POST https://auth.truelayer.com/connect/token
@@ -78,9 +79,9 @@ The code is single-use and expires after five minutes. This is separate from our
 
 ## 7. Backend stores tokens and confirms success
 
-Currently, `app.state.truelayer_tokens` holds the result in memory. The callback returns a JSON success message, without tokens. A later frontend can return the user to a dashboard.
+FastAPI calls `GET https://api.truelayer.com/data/v1/me` with the new access token to learn which bank it belongs to and when consent expires. It then encrypts both tokens with Fernet (`TOKEN_ENCRYPTION_KEY`) and upserts one `connections` row per bank: reconnecting the same bank replaces its tokens, while a second bank gets its own row.
 
-The latest successful connection replaces the previous one. Restarting the process loses both tokens and pending attempts. Persistent storage per bank connection is still needed.
+The callback returns a JSON success message naming the bank, without tokens. A later frontend can return the user to a dashboard.
 
 ## Connection sequence
 
@@ -94,7 +95,7 @@ sequenceDiagram
     User->>Browser: Click Connect bank
     Browser->>API: GET /connections/truelayer/start
     API->>API: Remember state and expiry
-    Note over API: Step 2: insert SHA-256 of state into oauth_attempts
+    Note over API: Insert SHA-256 of state into oauth_attempts
     API-->>Browser: 302 redirect + state cookie
     Browser->>TL: Open auth URL with state
     TL-->>Browser: Bank selection and consent
@@ -104,15 +105,16 @@ sequenceDiagram
     TL-->>Browser: Redirect to callback with code + state
     Browser->>API: GET callback with code, state and cookie
     API->>API: Validate and consume attempt
-    Note over API: Step 2: DELETE … RETURNING from oauth_attempts
+    Note over API: DELETE … RETURNING from oauth_attempts
     API->>TL: POST /connect/token with code and app credentials
     TL-->>API: Access token, expiry and refresh token
-    API->>API: Validate and store tokens in memory
-    Note over API: Step 2: encrypt and save to connections
+    API->>TL: GET /data/v1/me (which bank, consent expiry)
+    TL-->>API: Bank ID, name and consent_expires_at
+    API->>API: Encrypt tokens; upsert connections row for this bank
     API-->>Browser: Success JSON; clear state cookie
 ```
 
-The three notes mark what step 2 changes: state and tokens move from process memory into the database, so restarts no longer lose them. See the [database schema](../database/README.md#schema).
+State and tokens live in Postgres, so restarts no longer lose them. See the [database schema](../database/README.md#schema).
 
 ## Owner authentication — planned
 
@@ -151,11 +153,17 @@ flowchart LR
     API -->|Transaction data only| Browser
 ```
 
-## 9. Backend renews access — planned
+### Notes for the sync step
 
-Access tokens last about one hour; use the returned `expires_in`. With `offline_access`, the refresh token allows another token exchange without repeating bank approval. Save replacement tokens returned by a refresh. [Refresh documentation](https://docs.truelayer.com/docs/create-a-connection-v1#optional-renew-an-access-token-with-a-refresh-token).
+- Pending transactions: TrueLayer does not promise a pending transaction keeps its ID once it is booked. Replace an account's `is_pending` rows on every sync and upsert only booked rows by ID, or the forecast will count some spending twice.
+- Map Data API 401/403 responses to `ReconnectRequired` in the sync service, so revoked consent shows "reconnect" rather than an error.
+- Call `get_valid_access_token()` before updating the connection row (e.g. `last_synced_at`) in the sync transaction.
 
-For connection consent expiry, request `GET https://api.truelayer.com/data/v1/me` and inspect `consent_expires_at`; it is separate from access-token expiry. [Connection metadata](https://docs.truelayer.com/reference/getme).
+## 9. Backend renews access
+
+Access tokens last about one hour; use the returned `expires_in`. With `offline_access`, the refresh token allows another token exchange without repeating bank approval. `get_valid_access_token()` in `app/services/tokens.py` refreshes when fewer than two minutes remain, saves the new encrypted tokens, and keeps the old refresh token if TrueLayer does not return a new one. Without a refresh token it raises `ReconnectRequired`. [Refresh documentation](https://docs.truelayer.com/docs/create-a-connection-v1#optional-renew-an-access-token-with-a-refresh-token).
+
+Consent expiry comes from `GET https://api.truelayer.com/data/v1/me` (`consent_expires_at`, stored on the connection); it is separate from access-token expiry. [Connection metadata](https://docs.truelayer.com/reference/getme).
 
 Consent renewal requires an explicit user reconfirmation flow. TrueLayer's UK extension API decides whether further bank authentication is necessary; refreshing an access token alone does not renew consent. [Extend a connection](https://docs.truelayer.com/docs/extend-a-connection).
 
@@ -163,7 +171,7 @@ Consent renewal requires an explicit user reconfirmation flow. TrueLayer's UK ex
 
 - Register `http://localhost:8000/connections/truelayer/callback` in **TrueLayer Console > Live > Settings > Redirect URIs** and set the same value in `.env`.
 - Start and finish on `localhost`; switching to `127.0.0.1` changes the cookie host. Restart after changing settings.
-- `SecretStr` masks normal model output; it does not encrypt stored credentials. Persistent token protection is a later task.
+- `SecretStr` masks values in logs and output. Stored tokens are encrypted separately with Fernet; losing `TOKEN_ENCRYPTION_KEY` means reconnecting each bank.
 - State validation protects the OAuth attempt; it does not authenticate the owner of the finance app. Application login is a separate planned control.
 - Callback URLs contain a short-lived code. Before remote deployment, redact callback query strings from access logs and return the browser to a clean result URL. Those changes are not implemented yet.
 - For remote use, an HTTPS Cloudflare Tunnel hostname will replace localhost. The tunnel forwards traffic to this backend; `.env` and Console must agree on the new callback URL.

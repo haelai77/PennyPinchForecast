@@ -49,7 +49,7 @@ PostgreSQL 18 uses the volume mount `/var/lib/postgresql`; older examples common
 
 Copy the database settings from `.env.example` into your existing `.env` without replacing your TrueLayer settings. Use the same password in both database settings. URL-encode special characters in the password inside `DATABASE_URL`.
 
-`DATABASE_URL` is read by `app/db.py` and `alembic/env.py` (async SQLAlchemy with the Psycopg driver). If FastAPI is containerised later, its database host would be `db`, rather than `localhost`.
+`DATABASE_URL` is read by `app/core/db.py` and `alembic/env.py` (async SQLAlchemy with the Psycopg driver). If FastAPI is containerised later, its database host would be `db`, rather than `localhost`.
 
 ## Commands
 
@@ -63,7 +63,7 @@ docker compose exec db psql -U pennypinch -d pennypinch
 
 ## Schema
 
-Defined in `app/models.py`; created by `alembic/versions/0001_initial_schema.py`.
+Defined in `app/models/` (one module per table); created by the migrations in `alembic/versions/`.
 
 ```mermaid
 erDiagram
@@ -72,8 +72,10 @@ erDiagram
   accounts ||--o{ transactions : has
   connections {
     bigint id PK
-    varchar provider
-    text access_token "encrypted (step 2)"
+    varchar provider UK "with bank_id"
+    varchar bank_id UK "e.g. ob-first-direct"
+    varchar bank_name "nullable"
+    text access_token "Fernet-encrypted"
     text refresh_token "encrypted, nullable"
     timestamptz access_token_expires_at
     timestamptz consent_expires_at "nullable"
@@ -110,7 +112,7 @@ erDiagram
   }
 ```
 
-Some columns are omitted for readability (timestamps, currency on child tables, descriptive fields). Deleting a connection cascades to its accounts, balances and transactions. `oauth_attempts` is standalone: each row is a pending bank authorisation, deleted when the callback uses it.
+Some columns are omitted for readability (timestamps, currency on child tables, descriptive fields). Deleting a connection cascades to its accounts, balances and transactions. `connections` has one row per bank (`provider` + `bank_id` is unique), so reconnecting a bank updates its row. Reconnecting with a second login at the same bank replaces the first (one login per bank). `oauth_attempts` is standalone: each row is a pending bank authorisation, deleted when the callback uses it.
 
 ## Schema migrations
 
@@ -120,7 +122,7 @@ uv run alembic check
 uv run alembic revision --autogenerate -m "describe change"
 ```
 
-`upgrade head` creates or updates the tables. `check` reports any difference between `app/models.py` and the database. After changing models, autogenerate a revision and review it before committing.
+`upgrade head` creates or updates the tables. `check` reports any difference between `app/models/` and the database. After changing models, autogenerate a revision and review it before committing.
 
 `docker compose down` removes the container and network while preserving the named volume. `docker compose down -v` also deletes the volume and database contents. A volume provides persistence, not backups.
 

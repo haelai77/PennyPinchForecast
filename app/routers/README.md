@@ -5,7 +5,7 @@ Routers group related HTTP endpoints and are registered in `app/main.py`.
 | File | Purpose |
 | --- | --- |
 | `__init__.py` | Marks this directory as a Python package. |
-| `connections.py` | Starts TrueLayer authorisation, validates the returning callback and stores exchanged tokens in backend memory. |
+| `connections.py` | Starts TrueLayer authorisation, validates the returning callback and stores encrypted tokens in Postgres (one connection per bank). |
 
 `GET /connections/truelayer/start` redirects the browser to TrueLayer. `GET /connections/truelayer/callback` receives the code and state after bank approval.
 

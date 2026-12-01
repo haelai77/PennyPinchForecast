@@ -1,0 +1,180 @@
+"""Test setup: a throwaway Postgres database per run, built by the real migrations.
+
+Settings are overridden before the app is imported, because the app reads them at import time.
+"""
+
+import os
+import time
+import uuid
+from collections.abc import AsyncGenerator, Callable, Iterator
+from pathlib import Path
+
+import httpx
+import psycopg
+import pytest
+from alembic import command
+from alembic.config import Config
+from cryptography.fernet import Fernet
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.config import Settings
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _server_url() -> URL:
+    """The Postgres server to create test databases on (TEST_DATABASE_URL or the dev URL)."""
+    raw = os.environ.get("TEST_DATABASE_URL") or Settings().database_url.get_secret_value()
+    if not raw:
+        raise RuntimeError("Set DATABASE_URL in .env (or TEST_DATABASE_URL) to run the tests.")
+    url = make_url(raw)
+    if url.host not in LOCAL_HOSTS and os.environ.get("ALLOW_REMOTE_TEST_DB") != "1":
+        raise RuntimeError(
+            f"Refusing to create test databases on {url.host}. "
+            "Set ALLOW_REMOTE_TEST_DB=1 if that is really intended."
+        )
+    return url
+
+
+SERVER_URL = _server_url()
+TEST_DB_PREFIX = "pennypinch_test_"
+STALE_AFTER_SECONDS = 3600
+
+
+def new_test_db_name() -> str:
+    """A unique name with its creation time, so leftovers from killed runs can be found."""
+    return f"{TEST_DB_PREFIX}{int(time.time())}_{uuid.uuid4().hex[:8]}"
+
+
+def database_url_for(name: str) -> str:
+    return SERVER_URL.set(database=name).render_as_string(hide_password=False)
+
+
+# A brand-new database for every run: parallel runs can't collide, and no existing
+# database is ever truncated or dropped.
+TEST_DB_NAME = new_test_db_name()
+TEST_DB_URL_STR = database_url_for(TEST_DB_NAME)
+ADMIN_URL_STR = SERVER_URL.set(drivername="postgresql", database="postgres").render_as_string(
+    hide_password=False
+)
+
+os.environ.update(
+    DATABASE_URL=TEST_DB_URL_STR,
+    TOKEN_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+    TRUELAYER_CLIENT_ID="test-client-id",
+    TRUELAYER_CLIENT_SECRET="test-client-secret",
+    TRUELAYER_REDIRECT_URI="http://test/connections/truelayer/callback",
+)
+
+from app.core.config import get_settings  # noqa: E402
+from app.core.crypto import get_fernet  # noqa: E402
+from app.core.db import get_engine, get_session  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import Base  # noqa: E402
+
+for cached in (get_settings, get_fernet, get_engine):
+    cached.cache_clear()
+
+
+def alembic_config(database_url: str = TEST_DB_URL_STR) -> Config:
+    config = Config(str(ROOT / "alembic.ini"))
+    config.attributes["database_url"] = database_url  # read by alembic/env.py
+    return config
+
+
+def create_database(name: str) -> None:
+    with psycopg.connect(ADMIN_URL_STR, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{name}"')
+
+
+def drop_database(name: str) -> None:
+    with psycopg.connect(ADMIN_URL_STR, autocommit=True) as conn:
+        conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def drop_stale_test_databases() -> None:
+    """Remove test databases left by killed runs: over an hour old and with no connections."""
+    cutoff = time.time() - STALE_AFTER_SECONDS
+    with psycopg.connect(ADMIN_URL_STR, autocommit=True) as conn:
+        rows = conn.execute(
+            "SELECT datname FROM pg_database WHERE datname LIKE %s "
+            "AND datname NOT IN (SELECT datname FROM pg_stat_activity WHERE datname IS NOT NULL)",
+            (TEST_DB_PREFIX + "%",),
+        ).fetchall()
+        for (name,) in rows:
+            created = name.removeprefix(TEST_DB_PREFIX).split("_")[0]
+            if created.isdigit() and int(created) < cutoff:
+                conn.execute(f'DROP DATABASE IF EXISTS "{name}"')
+
+
+@pytest.fixture(scope="session", autouse=True)
+def test_database() -> Iterator[None]:
+    """Create this run's database, migrate it to head, and drop it afterwards."""
+    drop_stale_test_databases()
+    create_database(TEST_DB_NAME)
+    try:
+        command.upgrade(alembic_config(), "head")
+        yield
+    finally:
+        drop_database(TEST_DB_NAME)
+
+
+@pytest.fixture(autouse=True)
+def clean_tables() -> None:
+    engine = create_engine(TEST_DB_URL_STR, poolclass=NullPool)
+    with engine.begin() as conn:
+        names = ", ".join(t.name for t in Base.metadata.sorted_tables)
+        conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+    engine.dispose()
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
+async def session_maker() -> AsyncGenerator[async_sessionmaker[AsyncSession]]:
+    # NullPool: each test has its own event loop, so connections must not be reused across tests.
+    engine = create_async_engine(TEST_DB_URL_STR, poolclass=NullPool)
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
+
+
+@pytest.fixture
+async def session(
+    session_maker: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[AsyncSession]:
+    async with session_maker() as s:
+        yield s
+
+
+@pytest.fixture
+async def client(
+    session_maker: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[httpx.AsyncClient]:
+    async def override_session() -> AsyncGenerator[AsyncSession]:
+        async with session_maker() as s:
+            yield s
+
+    app.dependency_overrides[get_session] = override_session
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def override_settings() -> Iterator[Callable[..., None]]:
+    """Call with field=value pairs to change the settings endpoints see in one test."""
+
+    def apply(**changes: object) -> None:
+        patched = get_settings().model_copy(update=changes)
+        app.dependency_overrides[get_settings] = lambda: patched
+
+    yield apply
+    app.dependency_overrides.pop(get_settings, None)

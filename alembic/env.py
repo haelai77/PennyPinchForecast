@@ -1,12 +1,14 @@
+"""Alembic entry point: connects with the app's DATABASE_URL and compares app.models to it."""
+
 import asyncio
 from logging.config import fileConfig
 
+from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from alembic import context
-from app.app_settings import get_settings
+from app.core.config import get_settings
 from app.models import Base
 
 # this is the Alembic Config object, which provides
@@ -16,17 +18,20 @@ config = context.config
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep the app's loggers working when migrations run inside the same process (tests).
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 
 
 def database_url() -> str:
     # Read from app settings (.env / environment), not alembic.ini, so secrets stay out of Git.
-    url = get_settings().database_url.get_secret_value()
+    # Code that runs Alembic programmatically (tests) may pass its own URL instead.
+    url = config.attributes.get("database_url") or get_settings().database_url.get_secret_value()
     if not url.strip():
         raise RuntimeError("Set DATABASE_URL in .env (see .env.example).")
     return url
+
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
