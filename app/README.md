@@ -10,6 +10,7 @@ The Python package containing the FastAPI backend. Each folder has one responsib
 | [models/](models/README.md) | Database tables, one module per table. |
 | [repositories/](repositories/README.md) | Reading and writing those tables. |
 | [services/](services/README.md) | Rules that combine storage and external calls, e.g. keeping tokens fresh. |
+| [schemas/](schemas/README.md) | Response models: the JSON shapes endpoints return. |
 | [integrations/](integrations/README.md) | Outgoing calls to external APIs (TrueLayer). |
 | [routers/](routers/README.md) | Incoming HTTP endpoints. |
 

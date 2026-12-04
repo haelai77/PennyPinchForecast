@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from app.models import Account, Transaction
+from app.models import Account, BalanceSnapshot, Connection, Transaction
 
 
 @dataclass(frozen=True)
@@ -57,3 +58,34 @@ async def latest_booked_at(session: AsyncSession, connection_id: int) -> dict[st
         .group_by(Account.provider_account_id)
     )
     return {provider_account_id: booked_at for provider_account_id, booked_at in rows}
+
+
+@dataclass(frozen=True)
+class AccountWithBalance:
+    account: Account
+    bank: str
+    last_synced_at: datetime | None
+    balance: BalanceSnapshot | None  # newest snapshot, if any
+
+
+async def list_accounts(session: AsyncSession) -> list[AccountWithBalance]:
+    """Every account with its bank and newest balance, ordered by bank then name."""
+    newest = (
+        select(BalanceSnapshot)
+        .ext(distinct_on(BalanceSnapshot.account_id))  # Postgres: first row per account
+        .order_by(BalanceSnapshot.account_id, BalanceSnapshot.as_of.desc())
+        .subquery()
+    )
+    latest = aliased(BalanceSnapshot, newest)
+    bank = func.coalesce(Connection.bank_name, Connection.bank_id)
+    rows = await session.execute(
+        select(Account, bank, Connection.last_synced_at, latest)
+        .join(Connection, Account.connection_id == Connection.id)
+        .outerjoin(latest, latest.account_id == Account.id)
+        .order_by(bank, Account.display_name, Account.id)
+    )
+    return [AccountWithBalance(*row) for row in rows]
+
+
+async def account_exists(session: AsyncSession, account_id: int) -> bool:
+    return await session.get(Account, account_id) is not None

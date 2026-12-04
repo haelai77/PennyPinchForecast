@@ -15,7 +15,7 @@ The browser navigates through TrueLayer and the bank. FastAPI receives the callb
 | OAuth attempts and token storage | In Postgres: hashed state in `oauth_attempts`; Fernet-encrypted tokens in `connections`, one row per bank. Survives restarts |
 | Token refresh | Implemented in `app/services/tokens.py`; used by sync |
 | Sync (`POST /sync`) | Implemented in `app/services/sync.py`: accounts, balances, booked and pending transactions |
-| Accounts/transactions read endpoints | Planned |
+| Read endpoints | `GET /accounts`, `GET /transactions` (filters, cursor paging), `GET /summary` |
 | Cloudflare Tunnel and application login | Planned; keep this development server local until protection is implemented |
 
 ## 1. User clicks Connect bank

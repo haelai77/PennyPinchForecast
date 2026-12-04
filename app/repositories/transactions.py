@@ -10,7 +10,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func
+from sqlalchemy import Row, delete, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,3 +88,64 @@ async def replace_pending(
         .returning(Transaction.id)
     )
     return len((await session.scalars(stmt)).all())
+
+
+async def list_transactions(
+    session: AsyncSession,
+    *,
+    limit: int,
+    account_id: int | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    include_pending: bool = True,
+    before: tuple[datetime, int] | None = None,
+) -> list[Transaction]:
+    """Newest first. `since` is inclusive, `until` exclusive.
+
+    Keyset paging: pass the last row's (booked_at, id) as `before` to get the next page. Unlike
+    OFFSET, pages stay correct while new transactions arrive and stay fast deep into history.
+    """
+    query = select(Transaction)
+    if account_id is not None:
+        query = query.where(Transaction.account_id == account_id)
+    if since is not None:
+        query = query.where(Transaction.booked_at >= since)
+    if until is not None:
+        query = query.where(Transaction.booked_at < until)
+    if not include_pending:
+        query = query.where(Transaction.is_pending.is_(False))
+    if before is not None:
+        query = query.where(tuple_(Transaction.booked_at, Transaction.id) < tuple_(*before))
+    query = query.order_by(Transaction.booked_at.desc(), Transaction.id.desc()).limit(limit)
+    return list((await session.scalars(query)).all())
+
+
+async def month_totals(session: AsyncSession, since: datetime, until: datetime) -> list[Row]:
+    """Per currency: (currency, money_in, money_out), booked and pending, in [since, until)."""
+    money_in = func.coalesce(func.sum(Transaction.amount).filter(Transaction.amount > 0), 0)
+    money_out = func.coalesce(func.sum(Transaction.amount).filter(Transaction.amount < 0), 0)
+    rows = await session.execute(
+        select(Transaction.currency, money_in, money_out)
+        .where(Transaction.booked_at >= since, Transaction.booked_at < until)
+        .group_by(Transaction.currency)
+    )
+    return list(rows)
+
+
+async def spending_by_category(
+    session: AsyncSession, since: datetime, until: datetime
+) -> list[Row]:
+    """Per currency and category: (currency, category, total, count) of money out, biggest first."""
+    total = func.sum(Transaction.amount)
+    category = func.coalesce(Transaction.category, "UNCATEGORISED")
+    rows = await session.execute(
+        select(Transaction.currency, category, total, func.count())
+        .where(
+            Transaction.booked_at >= since,
+            Transaction.booked_at < until,
+            Transaction.amount < 0,
+        )
+        .group_by(Transaction.currency, category)
+        .order_by(Transaction.currency, total)  # most negative = biggest spend first
+    )
+    return list(rows)
