@@ -162,6 +162,7 @@ flowchart LR
 - Pending transactions: TrueLayer does not promise a pending transaction keeps its ID once it is booked. Sync replaces an account's `is_pending` rows every time and upserts only booked rows by ID, so the forecast never counts spending twice.
 - Data API 401/403 responses become `ReconnectRequired`, so revoked consent shows "reconnect" rather than an error.
 - `get_valid_access_token()` runs before the sync touches the connection row, because a refresh needs that row's lock.
+- A gap is a reconnect: if the last successful sync is older than the 89-day window can reach (minus the 7-day overlap), sync returns `reconnect_required` instead of silently missing transactions. Reconnecting reopens the five-minute window, and its first sync imports full history. Refreshing the token does not: it involves no bank login.
 
 ## 9. Backend renews access
 

@@ -7,6 +7,10 @@ Each connection syncs in two phases:
 The first sync, run straight after the user approves access at their bank, asks for full history:
 banks only allow more than 90 days within five minutes of that approval.
 
+If the last successful sync is too old for the 89-day window to reach, the sync refuses with
+ReconnectRequired instead of leaving a silent hole: reconnecting reopens the five-minute window
+and its first sync imports full history again.
+
 Running a sync twice gives the same rows: accounts and booked transactions are upserted by
 TrueLayer's IDs, balances are unique per timestamp, and pending transactions are replaced.
 """
@@ -150,6 +154,8 @@ async def sync_connection(
     if connection is None:
         raise ReconnectRequired("The connection no longer exists.")
     bank = connection.bank_name or connection.bank_id
+    if not full_history:
+        _require_no_gap(bank, connection.last_synced_at or connection.created_at, now)
     newest = await accounts_repo.latest_booked_at(session, connection_id)
     await session.commit()  # no transaction stays open during the network calls below
 
@@ -186,6 +192,20 @@ async def _fetch(
             )
         )
     return fetched
+
+
+def _require_no_gap(bank: str, covered_until: datetime, now: datetime) -> None:
+    """Refuse to sync if transactions between the last sync and the window would be missed.
+
+    Based on the last successful sync (or when the bank was connected), not the newest
+    transaction: an account with no recent activity has no gap. OVERLAP is kept as margin
+    for late bookings dated before the last sync.
+    """
+    if covered_until < now - (MAX_HISTORY - OVERLAP):
+        raise ReconnectRequired(
+            f"{bank} last synced on {covered_until:%d %b %Y}, too long ago for the bank to share "
+            "everything since. Reconnect it to import the missing transactions."
+        )
 
 
 def _history_start(newest_booked: datetime | None, now: datetime) -> datetime:
