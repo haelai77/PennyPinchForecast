@@ -1,0 +1,31 @@
+"""Balance snapshots: one row per (account, as_of). Takes plain values and doesn't commit."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import BalanceSnapshot
+
+
+@dataclass(frozen=True)
+class BalanceValues:
+    current: Decimal
+    available: Decimal | None
+    currency: str
+    as_of: datetime
+
+
+async def add_balance_snapshot(
+    session: AsyncSession, account_id: int, balance: BalanceValues
+) -> bool:
+    """Record a balance unless one with the same as_of exists. Returns True if a row was added."""
+    stmt = (
+        insert(BalanceSnapshot)
+        .values(account_id=account_id, **vars(balance))
+        .on_conflict_do_nothing(index_elements=[BalanceSnapshot.account_id, BalanceSnapshot.as_of])
+        .returning(BalanceSnapshot.id)
+    )
+    return await session.scalar(stmt) is not None

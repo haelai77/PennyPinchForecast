@@ -8,6 +8,10 @@ class TrueLayerError(Exception):
 class TrueLayerUnavailable(TrueLayerError):
     """TrueLayer could not be reached or had a server error. Retrying later may work."""
 
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        self.status_code = status_code  # None when TrueLayer could not be reached at all
+        super().__init__(message)
+
 
 class TrueLayerRejected(TrueLayerError):
     """TrueLayer refused the request (HTTP 4xx), e.g. an invalid or expired code or token."""

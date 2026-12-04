@@ -1,0 +1,241 @@
+"""Syncing a bank: copy its accounts, balances and transactions from TrueLayer into Postgres.
+
+Each connection syncs in two phases:
+1. Fetch everything from TrueLayer, with no database transaction open.
+2. Write it all in one transaction and commit once. A failure part-way leaves nothing behind.
+
+Running a sync twice gives the same rows: accounts and booked transactions are upserted by
+TrueLayer's IDs, balances are unique per timestamp, and pending transactions are replaced.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from http import HTTPStatus
+
+import httpx
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.integrations.truelayer import (
+    TrueLayerAccount,
+    TrueLayerAuthClient,
+    TrueLayerBalance,
+    TrueLayerDataClient,
+    TrueLayerError,
+    TrueLayerRejected,
+    TrueLayerTransaction,
+    TrueLayerUnavailable,
+)
+from app.models import AccountKind, Connection
+from app.repositories import accounts as accounts_repo
+from app.repositories import balance_snapshots as balances_repo
+from app.repositories import connections as connections_repo
+from app.repositories import transactions as transactions_repo
+from app.services.tokens import ReconnectRequired, get_valid_access_token
+
+# History to request for an account seen for the first time. Banks only allow 90 days without
+# the user re-authenticating, so stay just inside that.
+MAX_HISTORY = timedelta(days=89)
+# Re-read this far before the newest booked transaction: banks sometimes book items late.
+OVERLAP = timedelta(days=7)
+# The Data API answers these when the token or consent is no longer valid.
+RECONNECT_STATUSES = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
+
+
+class SyncStatus(StrEnum):
+    SYNCED = "synced"
+    RECONNECT_REQUIRED = "reconnect_required"  # the user must reconnect this bank
+    UNAVAILABLE = "unavailable"  # TrueLayer or the bank is down; retry later
+    FAILED = "failed"  # TrueLayer answered with something unexpected
+
+
+@dataclass(frozen=True)
+class SyncResult:
+    connection_id: int
+    bank: str
+    status: SyncStatus
+    accounts: int = 0
+    transactions: int = 0  # booked rows written (new or updated)
+    pending: int = 0
+    balances: int = 0  # new snapshots
+    message: str | None = None
+
+
+@dataclass
+class _FetchedAccount:
+    """Everything TrueLayer returned for one account, before anything is written."""
+
+    account: TrueLayerAccount
+    balance: TrueLayerBalance
+    booked: list[TrueLayerTransaction] = field(default_factory=list)
+    pending: list[TrueLayerTransaction] = field(default_factory=list)
+
+
+async def sync_all(
+    session: AsyncSession,
+    auth: TrueLayerAuthClient,
+    http: httpx.AsyncClient,
+    *,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
+    now: datetime | None = None,
+) -> list[SyncResult]:
+    """Sync every connected bank. One bank failing doesn't stop the others."""
+    connections = await connections_repo.list_connections(session)
+    ids = [(c.id, c.bank_name or c.bank_id) for c in connections]
+    await session.commit()  # end the read transaction before calling TrueLayer
+
+    results = []
+    for connection_id, bank in ids:
+        try:
+            results.append(
+                await sync_connection(
+                    session, connection_id, auth, http, sessionmaker=sessionmaker, now=now
+                )
+            )
+        except ReconnectRequired as exc:
+            await session.rollback()
+            results.append(_failed(connection_id, bank, SyncStatus.RECONNECT_REQUIRED, exc))
+        except TrueLayerUnavailable as exc:
+            await session.rollback()
+            results.append(_failed(connection_id, bank, SyncStatus.UNAVAILABLE, exc))
+        except TrueLayerError as exc:
+            await session.rollback()
+            results.append(_failed(connection_id, bank, SyncStatus.FAILED, exc))
+    return results
+
+
+async def sync_connection(
+    session: AsyncSession,
+    connection_id: int,
+    auth: TrueLayerAuthClient,
+    http: httpx.AsyncClient,
+    *,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
+    now: datetime | None = None,
+) -> SyncResult:
+    """Sync one bank and commit. Raises ReconnectRequired or a TrueLayerError on failure.
+
+    `sessionmaker` and `now` are for tests; the token refresh uses them too.
+    """
+    now = now or datetime.now(UTC)
+    connection = await session.get(Connection, connection_id, populate_existing=True)
+    if connection is None:
+        raise ReconnectRequired("The connection no longer exists.")
+    bank = connection.bank_name or connection.bank_id
+    newest = await accounts_repo.latest_booked_at(session, connection_id)
+    await session.commit()  # no transaction stays open during the network calls below
+
+    # Before any write to the connection row: a refresh needs that row's lock.
+    token = await get_valid_access_token(connection, auth, sessionmaker=sessionmaker, now=now)
+    try:
+        fetched = await _fetch(TrueLayerDataClient(http, token), newest, now)
+    except TrueLayerRejected as exc:
+        if exc.status_code in RECONNECT_STATUSES:
+            raise ReconnectRequired(f"TrueLayer no longer gives access to {bank}.") from exc
+        raise
+
+    result = await _write(session, connection_id, bank, fetched, now)
+    await session.commit()
+    return result
+
+
+async def _fetch(
+    data: TrueLayerDataClient, newest: dict[str, datetime], now: datetime
+) -> list[_FetchedAccount]:
+    fetched = []
+    for account in await data.accounts():
+        since = _history_start(newest.get(account.account_id), now)
+        fetched.append(
+            _FetchedAccount(
+                account=account,
+                balance=await data.balance(account.account_id),
+                booked=await data.transactions(account.account_id, since, now),
+                pending=await data.pending_transactions(account.account_id),
+            )
+        )
+    return fetched
+
+
+def _history_start(newest_booked: datetime | None, now: datetime) -> datetime:
+    earliest = now - MAX_HISTORY
+    if newest_booked is None:
+        return earliest
+    return max(newest_booked - OVERLAP, earliest)
+
+
+async def _write(
+    session: AsyncSession,
+    connection_id: int,
+    bank: str,
+    fetched: Sequence[_FetchedAccount],
+    now: datetime,
+) -> SyncResult:
+    # Lock the connection: two syncs of the same bank run one after the other, not interleaved.
+    if await connections_repo.get_connection_for_update(session, connection_id) is None:
+        raise ReconnectRequired("The connection was deleted during the sync.")
+
+    account_ids = await accounts_repo.upsert_accounts(
+        session, connection_id, [_account_values(f.account) for f in fetched]
+    )
+    booked = pending = balances = 0
+    for f in fetched:
+        account_id = account_ids[f.account.account_id]
+        balances += await balances_repo.add_balance_snapshot(
+            session, account_id, _balance_values(f.balance)
+        )
+        booked += await transactions_repo.upsert_booked(
+            session, account_id, [_transaction_values(t) for t in f.booked]
+        )
+        pending += await transactions_repo.replace_pending(
+            session, account_id, [_transaction_values(t) for t in f.pending]
+        )
+    await connections_repo.mark_synced(session, connection_id, now)
+    return SyncResult(
+        connection_id,
+        bank,
+        SyncStatus.SYNCED,
+        accounts=len(account_ids),
+        transactions=booked,
+        pending=pending,
+        balances=balances,
+    )
+
+
+def _failed(connection_id: int, bank: str, status: SyncStatus, exc: Exception) -> SyncResult:
+    return SyncResult(connection_id, bank, status, message=str(exc))
+
+
+def _account_values(account: TrueLayerAccount) -> accounts_repo.AccountValues:
+    return accounts_repo.AccountValues(
+        provider_account_id=account.account_id,
+        kind=AccountKind.ACCOUNT,
+        account_type=account.account_type,
+        display_name=account.display_name,
+        currency=account.currency,
+        provider_name=account.provider.display_name if account.provider else None,
+    )
+
+
+def _balance_values(balance: TrueLayerBalance) -> balances_repo.BalanceValues:
+    return balances_repo.BalanceValues(
+        current=balance.current,
+        available=balance.available,
+        currency=balance.currency,
+        as_of=balance.update_timestamp,
+    )
+
+
+def _transaction_values(t: TrueLayerTransaction) -> transactions_repo.TransactionValues:
+    return transactions_repo.TransactionValues(
+        provider_transaction_id=t.transaction_id,
+        booked_at=t.timestamp,
+        description=t.description,
+        amount=t.amount,
+        currency=t.currency,
+        transaction_type=t.transaction_type,
+        category=t.transaction_category,
+        classification=t.transaction_classification,
+        merchant_name=t.merchant_name,
+        raw=t.raw,
+    )

@@ -6,3 +6,22 @@ Steps that combine repositories and integrations, and own their transactions.
 | --- | --- |
 | `connections.py` | `complete_connection(session, code, auth, http)`: exchange an authorisation code with the auth client, look up which bank it is for with a `TrueLayerDataClient`, encrypt the tokens and save the connection. Returns a `ConnectedBank` summary. |
 | `tokens.py` | `encrypt_tokens()` for storage, and `get_valid_access_token(connection, auth)`: when fewer than two minutes remain, refreshes in **its own short transaction** under a `FOR NO KEY UPDATE` row lock (10 s lock timeout), so the caller's session is never committed or rolled back. Raises `ReconnectRequired` when TrueLayer refuses (`invalid_grant`/401); lets other TrueLayer errors through. Call it before updating the connection row yourself. |
+| `sync.py` | `sync_all()` / `sync_connection()`: copy accounts, balances and booked and pending transactions from TrueLayer into Postgres. Fetches everything first with no transaction open, then writes it all in **one transaction** under the connection's row lock. Idempotent: accounts and booked transactions are upserted by TrueLayer ID, balances are unique per timestamp, pending rows are replaced. Asks for history from a week before the newest booked item (89 days on the first sync). Data API 401/403 → `ReconnectRequired`; one bank failing doesn't stop the others. |
+
+## Sync, step by step
+
+```mermaid
+flowchart TD
+    A[Load connection and newest booked time per account] --> B[Commit: no transaction open during network calls]
+    B --> C[get_valid_access_token: refresh if needed]
+    C --> D[Fetch accounts, balances, booked and pending transactions]
+    D -->|401 / 403| X[ReconnectRequired]
+    D -->|5xx or unreachable| Y[Unavailable: nothing written]
+    D --> E[Lock connection row]
+    E --> F[Upsert accounts]
+    F --> G[Add balance snapshot if new]
+    G --> H[Upsert booked transactions]
+    H --> I[Delete pending rows, insert current pending]
+    I --> J[Set last_synced_at]
+    J --> K[Commit once]
+```

@@ -1,8 +1,10 @@
 """Pydantic models for TrueLayer responses this app reads."""
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, model_validator
 
 
 # note the naming conventions: PascalCase for class names and snake_case for function names,
@@ -34,6 +36,48 @@ class ConnectionMetadata(BaseModel):
 
     provider: TrueLayerProvider
     consent_expires_at: datetime | None = None
+
+
+class TrueLayerAccount(BaseModel):
+    """One bank account from GET /data/v1/accounts."""
+
+    account_id: str = Field(min_length=1)
+    account_type: str | None = None
+    display_name: str
+    currency: str = Field(min_length=3, max_length=3)
+    provider: TrueLayerProvider | None = None
+
+
+class TrueLayerBalance(BaseModel):
+    """An account balance from GET /data/v1/accounts/{id}/balance."""
+
+    currency: str = Field(min_length=3, max_length=3)
+    current: Decimal
+    available: Decimal | None = None
+    update_timestamp: datetime
+
+
+class TrueLayerTransaction(BaseModel):
+    """A booked or pending transaction. `amount` is signed: negative is money out."""
+
+    transaction_id: str = Field(min_length=1)
+    timestamp: datetime
+    description: str
+    amount: Decimal
+    currency: str = Field(min_length=3, max_length=3)
+    transaction_type: str | None = None
+    transaction_category: str | None = None
+    transaction_classification: list[str] = Field(default_factory=list)
+    merchant_name: str | None = None
+    # The item exactly as TrueLayer sent it, stored for reconciliation and later re-parsing.
+    raw: dict[str, Any] = Field(default_factory=dict, exclude=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keep_raw(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {**data, "raw": dict(data)}
+        return data
 
 
 class DataResults[T](BaseModel):

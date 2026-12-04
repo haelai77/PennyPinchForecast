@@ -13,8 +13,9 @@ The browser navigates through TrueLayer and the bank. FastAPI receives the callb
 | Callback and token exchange | Implemented; covered by automated tests in `tests/` |
 | Live first direct transactions | Previously confirmed manually through PowerShell; this does not prove the callback flow has been tested live |
 | OAuth attempts and token storage | In Postgres: hashed state in `oauth_attempts`; Fernet-encrypted tokens in `connections`, one row per bank. Survives restarts |
-| Token refresh | Implemented in `app/services/tokens.py`; used once sync exists |
-| Accounts/transactions endpoints and sync | Planned |
+| Token refresh | Implemented in `app/services/tokens.py`; used by sync |
+| Sync (`POST /sync`) | Implemented in `app/services/sync.py`: accounts, balances, booked and pending transactions |
+| Accounts/transactions read endpoints | Planned |
 | Cloudflare Tunnel and application login | Planned; keep this development server local until protection is implemented |
 
 ## 1. User clicks Connect bank
@@ -149,15 +150,15 @@ flowchart LR
     TL --> Bank[Bank connection]
     Bank --> TL
     TL --> API
-    API -->|Save or update| DB[(Planned local database)]
+    API -->|Save or update| DB[(Postgres)]
     API -->|Transaction data only| Browser
 ```
 
-### Notes for the sync step
+### How sync handles the tricky parts (implemented)
 
-- Pending transactions: TrueLayer does not promise a pending transaction keeps its ID once it is booked. Replace an account's `is_pending` rows on every sync and upsert only booked rows by ID, or the forecast will count some spending twice.
-- Map Data API 401/403 responses to `ReconnectRequired` in the sync service, so revoked consent shows "reconnect" rather than an error.
-- Call `get_valid_access_token()` before updating the connection row (e.g. `last_synced_at`) in the sync transaction.
+- Pending transactions: TrueLayer does not promise a pending transaction keeps its ID once it is booked. Sync replaces an account's `is_pending` rows every time and upserts only booked rows by ID, so the forecast never counts spending twice.
+- Data API 401/403 responses become `ReconnectRequired`, so revoked consent shows "reconnect" rather than an error.
+- `get_valid_access_token()` runs before the sync touches the connection row, because a refresh needs that row's lock.
 
 ## 9. Backend renews access
 
