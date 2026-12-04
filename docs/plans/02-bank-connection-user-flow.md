@@ -113,9 +113,9 @@ sequenceDiagram
     TL-->>API: Access token, expiry and refresh token
     API->>TL: GET /data/v1/me (which bank, consent expiry)
     TL-->>API: Bank ID, name and consent_expires_at
-    API->>API: Encrypt tokens; upsert connections row for this bank
+    API->>API: Encrypt tokens, upsert connections row for this bank
     API->>TL: First sync with full history (within 5 min of approval)
-    API-->>Browser: Success JSON; clear state cookie
+    API-->>Browser: Success JSON, clear state cookie
 ```
 
 State and tokens live in Postgres, so restarts no longer lose them. See the [database schema](../database/README.md#schema).
