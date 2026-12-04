@@ -15,9 +15,12 @@ from app.core.db import dispose_engine
 from app.core.logging import redact_query_strings
 from app.dependencies import build_truelayer_auth, new_http_client
 from app.integrations.truelayer import TrueLayerError, TrueLayerUnavailable
+from app.routers.accounts import router as accounts_router
 from app.routers.connections import CALLBACK_PATH
 from app.routers.connections import router as connections_router
+from app.routers.summary import router as summary_router
 from app.routers.sync import router as sync_router
+from app.routers.transactions import router as transactions_router
 from app.services.tokens import ReconnectRequired
 
 
@@ -57,6 +60,9 @@ def create_app() -> FastAPI:
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
     app.include_router(connections_router)
     app.include_router(sync_router)
+    app.include_router(accounts_router)
+    app.include_router(transactions_router)
+    app.include_router(summary_router)
     app.add_api_route("/health", health, methods=["GET"])
     # Errors any endpoint can raise while using a bank connection.
     app.add_exception_handler(ReconnectRequired, _reconnect_required)

@@ -6,6 +6,9 @@ Routers group related HTTP endpoints and are registered in `app/main.py`.
 | --- | --- |
 | `__init__.py` | Marks this directory as a Python package. |
 | `connections.py` | Starts TrueLayer authorisation, validates the returning callback and stores encrypted tokens in Postgres (one connection per bank). |
+| `accounts.py` | `GET /accounts`: each account with its bank and newest balance. |
+| `transactions.py` | `GET /transactions`: newest first; filter by `account_id`, `from`/`to` (inclusive dates) and `include_pending`; `limit` up to 200; keyset paging with an opaque `next_cursor`. |
+| `summary.py` | `GET /summary?month=YYYY-MM`: per currency, balance, money in, money out, net and spending by category (pending included). |
 | `sync.py` | `POST /sync`: syncs every connected bank and returns one result per bank (`synced`, `reconnect_required`, `unavailable` or `failed`). |
 
 `GET /connections/truelayer/start` redirects the browser to TrueLayer. `GET /connections/truelayer/callback` receives the code and state after bank approval.
