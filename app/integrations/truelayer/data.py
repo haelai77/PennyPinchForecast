@@ -1,53 +1,34 @@
-"""TrueLayer Data API calls, made with a user's access token."""
+"""TrueLayer Data API client, bound to one connection's access token.
 
-from typing import Any
+Cheap to create: make one per use with a token from `get_valid_access_token()`. It never
+refreshes tokens itself, because refreshing needs the connection's database lock.
+"""
 
 import httpx
-from pydantic import ValidationError
 
-from app.integrations.truelayer.errors import (
-    TrueLayerBadResponse,
-    TrueLayerRejected,
-    TrueLayerUnavailable,
-)
-from app.integrations.truelayer.http import new_client
-from app.integrations.truelayer.schemas import ConnectionMetadata
+from app.integrations.truelayer.errors import TrueLayerBadResponse
+from app.integrations.truelayer.http import request_json
+from app.integrations.truelayer.schemas import ConnectionMetadata, DataResults
 
 DATA_API_URL = "https://api.truelayer.com/data/v1"
 ME_URL = f"{DATA_API_URL}/me"
 
 
-async def get_connection_metadata(access_token: str) -> ConnectionMetadata:
-    """Identify which bank a token belongs to and when its consent expires."""
-    results = await _get_results("/me", access_token)
-    if not results:
-        raise TrueLayerBadResponse("TrueLayer /me returned no connection metadata.")
-    try:
-        return ConnectionMetadata.model_validate(results[0])
-    except ValidationError as exc:
-        raise TrueLayerBadResponse("Unexpected TrueLayer /me response.") from exc
+class TrueLayerDataClient:
+    """Reads bank data for one connection."""
 
+    def __init__(self, http: httpx.AsyncClient, access_token: str) -> None:
+        self._http = http
+        self._headers = {"Authorization": f"Bearer {access_token}"}
 
-async def _get_results(path: str, access_token: str) -> list[dict[str, Any]]:
-    """GET a Data API endpoint and return its `results` list."""
-    try:
-        async with new_client() as client:
-            response = await client.get(
-                f"{DATA_API_URL}{path}", headers={"Authorization": f"Bearer {access_token}"}
-            )
-    except httpx.RequestError as exc:
-        raise TrueLayerUnavailable(f"Could not reach TrueLayer {path}.") from exc
+    async def me(self) -> ConnectionMetadata:
+        """Which bank the token belongs to and when its consent expires."""
+        body = await self._get(ME_URL, DataResults[ConnectionMetadata], "/me")
+        if not body.results:
+            raise TrueLayerBadResponse("TrueLayer /me returned no connection metadata.")
+        return body.results[0]
 
-    if response.is_server_error:
-        raise TrueLayerUnavailable(f"TrueLayer {path} failed: HTTP {response.status_code}.")
-    if not response.is_success:
-        raise TrueLayerRejected(response.status_code)
-
-    try:
-        body = response.json()
-    except ValueError as exc:
-        raise TrueLayerBadResponse(f"TrueLayer {path} returned invalid JSON.") from exc
-    results = body.get("results") if isinstance(body, dict) else None
-    if not isinstance(results, list):
-        raise TrueLayerBadResponse(f"TrueLayer {path} response has no results list.")
-    return results
+    async def _get[M: DataResults](self, url: str, schema: type[M], action: str) -> M:
+        return await request_json(
+            self._http, "GET", url, schema=schema, action=action, headers=self._headers
+        )

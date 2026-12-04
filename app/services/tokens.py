@@ -6,10 +6,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import Settings
 from app.core.crypto import decrypt, encrypt
 from app.core.db import get_sessionmaker
-from app.integrations.truelayer import TrueLayerRejected, TrueLayerTokens, refresh_tokens
+from app.integrations.truelayer import TrueLayerAuthClient, TrueLayerRejected, TrueLayerTokens
 from app.models import Connection
 from app.repositories import connections as connections_repo
 
@@ -43,7 +42,7 @@ def encrypt_tokens(tokens: TrueLayerTokens) -> EncryptedTokens:
 
 async def get_valid_access_token(
     connection: Connection,
-    settings: Settings,
+    auth: TrueLayerAuthClient,
     *,
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
     now: datetime | None = None,
@@ -55,18 +54,19 @@ async def get_valid_access_token(
     renew the connection; lets TrueLayerUnavailable and other TrueLayerErrors through.
 
     Call it before updating the connection row in your own transaction: the refresh needs that
-    row's lock, and would wait for your transaction until LOCK_TIMEOUT.
+    row's lock, and would wait for your transaction until LOCK_TIMEOUT. Refreshing lives here,
+    not in TrueLayerDataClient, because it needs that lock.
     """
     now = now or datetime.now(UTC)
     if _is_fresh(connection.access_token_expires_at, now):
         return decrypt(connection.access_token)
 
     async with (sessionmaker or get_sessionmaker())() as session:
-        return await _refresh_locked(session, connection.id, settings, now)
+        return await _refresh_locked(session, connection.id, auth, now)
 
 
 async def _refresh_locked(
-    session: AsyncSession, connection_id: int, settings: Settings, now: datetime
+    session: AsyncSession, connection_id: int, auth: TrueLayerAuthClient, now: datetime
 ) -> str:
     await session.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
     # Lock the row so two refreshes can't both spend the same (possibly rotating) refresh token.
@@ -82,7 +82,7 @@ async def _refresh_locked(
         raise ReconnectRequired(f"{label} has no refresh token.")
 
     try:
-        tokens = await refresh_tokens(decrypt(locked.refresh_token), settings)
+        tokens = await auth.refresh(decrypt(locked.refresh_token))
     except TrueLayerRejected as exc:
         if exc.status_code == 401 or exc.error == "invalid_grant":
             raise ReconnectRequired(f"TrueLayer no longer accepts {label}.") from exc

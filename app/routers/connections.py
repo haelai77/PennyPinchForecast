@@ -6,18 +6,18 @@ The router handles HTTP only (state cookie, responses); the work happens in serv
 from secrets import compare_digest, token_urlsafe
 from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings, get_settings
-from app.core.crypto import fernet_for
 from app.core.db import get_session
+from app.dependencies import get_http_client, get_truelayer_auth
 from app.integrations.truelayer import (
+    TrueLayerAuthClient,
     TrueLayerBadResponse,
     TrueLayerRejected,
     TrueLayerUnavailable,
-    build_authorize_url,
 )
 from app.repositories import oauth_attempts as oauth_attempts_repo
 from app.services.connections import complete_connection
@@ -32,17 +32,17 @@ STATE_COOKIE_PATH = "/connections/truelayer"  # sent to /start and /callback onl
 # Starts the interaction with TrueLayer to obtain the user's bank connection.
 @router.get("/truelayer/start")
 async def start_connection(
-    settings: Annotated[Settings, Depends(get_settings)],
+    auth: Annotated[TrueLayerAuthClient, Depends(get_truelayer_auth)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> RedirectResponse:
     """Send the user to TrueLayer to pick a bank. They have ten minutes to finish."""
-    _require_connect_settings(settings)
+    _require_credentials(auth)
 
     state = token_urlsafe(32)  # 32 random bytes, checks against substitution attacks
     await oauth_attempts_repo.create_oauth_attempt(session, state)
     await session.commit()
 
-    response = RedirectResponse(url=build_authorize_url(state, settings), status_code=302)
+    response = RedirectResponse(url=auth.authorize_url(state), status_code=302)
     # The callback compares this cookie with the state TrueLayer returns, then clears it.
     response.set_cookie(
         key=STATE_COOKIE,
@@ -51,7 +51,7 @@ async def start_connection(
         path=STATE_COOKIE_PATH,
         httponly=True,
         # From config rather than the request, which may look like http behind a proxy.
-        secure=settings.truelayer_redirect_uri.startswith("https://"),
+        secure=auth.redirect_uri.startswith("https://"),
         samesite="lax",
     )
     _no_cache(response)
@@ -61,7 +61,8 @@ async def start_connection(
 @router.get("/truelayer/callback")
 async def truelayer_callback(
     request: Request,
-    settings: Annotated[Settings, Depends(get_settings)],
+    auth: Annotated[TrueLayerAuthClient, Depends(get_truelayer_auth)],
+    http: Annotated[httpx.AsyncClient, Depends(get_http_client)],
     session: Annotated[AsyncSession, Depends(get_session)],
     code: str | None = None,
     state: str | None = None,
@@ -81,11 +82,11 @@ async def truelayer_callback(
         return _callback_result("Bank authorisation was cancelled or denied. Start again.", 400)
     if not code:
         return _callback_result("TrueLayer did not return an authorisation code.", 400)
-    if not settings.truelayer_client_secret.get_secret_value().strip():
+    if not auth.has_client_secret:
         return _callback_result("Set TRUELAYER_CLIENT_SECRET in .env, then start again.", 503)
 
     try:
-        connected = await complete_connection(session, code, settings)
+        connected = await complete_connection(session, code, auth, http)
     except TrueLayerRejected:
         return _callback_result(
             "TrueLayer rejected the exchange. Check settings and reconnect.", 502
@@ -97,18 +98,17 @@ async def truelayer_callback(
     return _callback_result(f"Connected {connected.label}.", 200)
 
 
-def _require_connect_settings(settings: Settings) -> None:
-    """Fail before the user goes to their bank, not after the code has been used."""
-    if not settings.truelayer_client_id.strip():
+def _require_credentials(auth: TrueLayerAuthClient) -> None:
+    """Fail before the user goes to their bank, not after the code has been used.
+
+    The encryption key needs no check here: startup fails without a valid one.
+    """
+    if not auth.client_id.strip():
         raise HTTPException(503, "Set TRUELAYER_CLIENT_ID in your .env before connecting a bank.")
-    if not settings.truelayer_client_secret.get_secret_value().strip():
+    if not auth.has_client_secret:
         raise HTTPException(
             503, "Set TRUELAYER_CLIENT_SECRET in your .env before connecting a bank."
         )
-    try:
-        fernet_for(settings.token_encryption_key.get_secret_value())
-    except ValueError as exc:
-        raise HTTPException(503, "Set a valid TOKEN_ENCRYPTION_KEY in your .env.") from exc
 
 
 def _callback_result(message: str, status_code: int) -> JSONResponse:

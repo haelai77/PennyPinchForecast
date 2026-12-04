@@ -136,10 +136,8 @@ async def test_start_stores_only_a_hash_of_the_state(client, session):
     [
         {"truelayer_client_id": ""},
         {"truelayer_client_secret": SecretStr("")},
-        {"token_encryption_key": SecretStr("")},
-        {"token_encryption_key": SecretStr("not-a-fernet-key")},
     ],
-    ids=["no-client-id", "no-client-secret", "no-encryption-key", "invalid-encryption-key"],
+    ids=["no-client-id", "no-client-secret"],
 )
 async def test_start_refuses_when_misconfigured(client, session, override_settings, changes):
     override_settings(**changes)

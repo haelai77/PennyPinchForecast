@@ -34,3 +34,9 @@ class ConnectionMetadata(BaseModel):
 
     provider: TrueLayerProvider
     consent_expires_at: datetime | None = None
+
+
+class DataResults[T](BaseModel):
+    """The Data API's envelope: every endpoint wraps its items in a `results` list."""
+
+    results: list[T]

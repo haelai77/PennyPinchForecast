@@ -1,17 +1,15 @@
-"""TrueLayer auth server calls: the authorisation link, code exchange and token refresh."""
+"""TrueLayer auth server client: the authorisation link, code exchange and token refresh.
+
+Built once at startup with the app's credentials. It only talks to TrueLayer; storing tokens and
+deciding when to refresh is the services' job.
+"""
 
 import logging
 from urllib.parse import urlencode
 
 import httpx
 
-from app.core.config import Settings
-from app.integrations.truelayer.errors import (
-    TrueLayerBadResponse,
-    TrueLayerRejected,
-    TrueLayerUnavailable,
-)
-from app.integrations.truelayer.http import new_client
+from app.integrations.truelayer.http import request_json
 from app.integrations.truelayer.schemas import TrueLayerTokens
 
 logger = logging.getLogger(__name__)
@@ -22,73 +20,67 @@ TOKEN_URL = "https://auth.truelayer.com/connect/token"
 SCOPES = "accounts balance transactions offline_access"
 
 
-def build_authorize_url(state: str, settings: Settings) -> str:
-    """The TrueLayer page where the user picks a bank and approves access."""
-    query = urlencode(
-        {
-            "response_type": "code",
-            "client_id": settings.truelayer_client_id,
-            "redirect_uri": settings.truelayer_redirect_uri,
-            "scope": SCOPES,
-            "state": state,
-        }
-    )
-    return f"{AUTH_URL}?{query}"
+class TrueLayerAuthClient:
+    """Calls TrueLayer's auth server with this app's client credentials."""
 
+    def __init__(
+        self, http: httpx.AsyncClient, client_id: str, client_secret: str, redirect_uri: str
+    ) -> None:
+        self._http = http
+        self.client_id = client_id
+        self._client_secret = client_secret
+        self.redirect_uri = redirect_uri
 
-async def exchange_code(code: str, settings: Settings) -> TrueLayerTokens:
-    """Exchange a one-time authorisation code for TrueLayer tokens."""
-    return await _request_tokens(
-        {
-            "grant_type": "authorization_code",
-            "redirect_uri": settings.truelayer_redirect_uri,
-            "code": code,
-        },
-        settings,
-        sensitive=(code,),
-        action="token exchange",
-    )
+    @property
+    def has_client_secret(self) -> bool:
+        return bool(self._client_secret.strip())
 
+    def authorize_url(self, state: str) -> str:
+        """The TrueLayer page where the user picks a bank and approves access."""
+        query = urlencode(
+            {
+                "response_type": "code",
+                "client_id": self.client_id,
+                "redirect_uri": self.redirect_uri,
+                "scope": SCOPES,
+                "state": state,
+            }
+        )
+        return f"{AUTH_URL}?{query}"
 
-async def refresh_tokens(refresh_token: str, settings: Settings) -> TrueLayerTokens:
-    """Get a new access token without asking the user to re-approve at their bank."""
-    return await _request_tokens(
-        {"grant_type": "refresh_token", "refresh_token": refresh_token},
-        settings,
-        sensitive=(refresh_token,),
-        action="token refresh",
-    )
+    async def exchange_code(self, code: str) -> TrueLayerTokens:
+        """Exchange a one-time authorisation code for tokens."""
+        return await self._request_tokens(
+            {
+                "grant_type": "authorization_code",
+                "redirect_uri": self.redirect_uri,
+                "code": code,
+            },
+            sensitive=code,
+            action="token exchange",
+        )
 
+    async def refresh(self, refresh_token: str) -> TrueLayerTokens:
+        """Get a new access token without asking the user to re-approve at their bank."""
+        return await self._request_tokens(
+            {"grant_type": "refresh_token", "refresh_token": refresh_token},
+            sensitive=refresh_token,
+            action="token refresh",
+        )
 
-async def _request_tokens(
-    form: dict[str, str], settings: Settings, *, sensitive: tuple[str, ...], action: str
-) -> TrueLayerTokens:
-    """POST to the token endpoint with app credentials and translate failures."""
-    client_secret = settings.truelayer_client_secret.get_secret_value()
-    try:
-        async with new_client() as client:
-            response = await client.post(
-                TOKEN_URL,
-                data={
-                    **form,
-                    "client_id": settings.truelayer_client_id,
-                    "client_secret": client_secret,
-                },
-            )
-    except httpx.RequestError as exc:
-        raise TrueLayerUnavailable(f"Could not reach TrueLayer for {action}.") from exc
-
-    if not response.is_success:
-        error = _log_oauth_error(response, action, secrets=(*sensitive, client_secret))
-        if response.is_server_error:
-            raise TrueLayerUnavailable(f"TrueLayer {action} failed: HTTP {response.status_code}.")
-        raise TrueLayerRejected(response.status_code, error)
-
-    try:
-        # BaseModel gives TrueLayerTokens deserialisation and validation of the response.
-        return TrueLayerTokens.model_validate(response.json())
-    except ValueError as exc:  # invalid JSON or pydantic ValidationError
-        raise TrueLayerBadResponse(f"Unexpected TrueLayer {action} response.") from exc
+    async def _request_tokens(
+        self, form: dict[str, str], *, sensitive: str, action: str
+    ) -> TrueLayerTokens:
+        secrets = (sensitive, self._client_secret)
+        return await request_json(
+            self._http,
+            "POST",
+            TOKEN_URL,
+            schema=TrueLayerTokens,
+            action=action,
+            read_error=lambda response: _log_oauth_error(response, action, secrets=secrets),
+            data={**form, "client_id": self.client_id, "client_secret": self._client_secret},
+        )
 
 
 def _log_oauth_error(

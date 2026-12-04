@@ -1,7 +1,7 @@
-"""TrueLayer client. Import from here; URLs and helpers stay in the submodules."""
+"""TrueLayer clients. Import from here; URLs and helpers stay in the submodules."""
 
-from app.integrations.truelayer.auth import build_authorize_url, exchange_code, refresh_tokens
-from app.integrations.truelayer.data import get_connection_metadata
+from app.integrations.truelayer.auth import TrueLayerAuthClient
+from app.integrations.truelayer.data import TrueLayerDataClient
 from app.integrations.truelayer.errors import (
     TrueLayerBadResponse,
     TrueLayerError,
@@ -16,14 +16,12 @@ from app.integrations.truelayer.schemas import (
 
 __all__ = [
     "ConnectionMetadata",
+    "TrueLayerAuthClient",
     "TrueLayerBadResponse",
+    "TrueLayerDataClient",
     "TrueLayerError",
     "TrueLayerProvider",
     "TrueLayerRejected",
     "TrueLayerTokens",
     "TrueLayerUnavailable",
-    "build_authorize_url",
-    "exchange_code",
-    "get_connection_metadata",
-    "refresh_tokens",
 ]
