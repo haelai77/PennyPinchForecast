@@ -21,6 +21,7 @@ from app.integrations.truelayer import (
 )
 from app.repositories import oauth_attempts as oauth_attempts_repo
 from app.services.connections import complete_connection
+from app.services.sync import SyncStatus
 
 router = APIRouter(prefix="/connections", tags=["Connections"])
 
@@ -95,7 +96,18 @@ async def truelayer_callback(
         return _callback_result("Could not reach TrueLayer. Start a new connection and retry.", 502)
     except TrueLayerBadResponse:
         return _callback_result("TrueLayer returned an unexpected response. Reconnect.", 502)
-    return _callback_result(f"Connected {connected.label}.", 200)
+    first = connected.first_sync
+    if first.status != SyncStatus.SYNCED:
+        return _callback_result(
+            f"Connected {connected.label}, but importing its history failed ({first.status}). "
+            "POST /sync to retry with the last 90 days.",
+            200,
+        )
+    return _callback_result(
+        f"Connected {connected.label}. Imported {first.transactions} transactions "
+        f"from {first.accounts} accounts.",
+        200,
+    )
 
 
 def _require_credentials(auth: TrueLayerAuthClient) -> None:

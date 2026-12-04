@@ -82,7 +82,9 @@ The code is single-use and expires after five minutes. This is separate from our
 
 FastAPI calls `GET https://api.truelayer.com/data/v1/me` with the new access token to learn which bank it belongs to and when consent expires. It then encrypts both tokens with Fernet (`TOKEN_ENCRYPTION_KEY`) and upserts one `connections` row per bank: reconnecting the same bank replaces its tokens, while a second bank gets its own row.
 
-The callback returns a JSON success message naming the bank, without tokens. A later frontend can return the user to a dashboard.
+It then runs the first sync straight away, asking for full history: banks only share more than 90 days within five minutes of the user approving access. Later syncs read at most the last 89 days. If the import fails, the connection is still saved and `POST /sync` can retry.
+
+The callback returns a JSON success message naming the bank and how many transactions were imported, without tokens. A later frontend can return the user to a dashboard.
 
 ## Connection sequence
 
@@ -112,6 +114,7 @@ sequenceDiagram
     API->>TL: GET /data/v1/me (which bank, consent expiry)
     TL-->>API: Bank ID, name and consent_expires_at
     API->>API: Encrypt tokens; upsert connections row for this bank
+    API->>TL: First sync with full history (within 5 min of approval)
     API-->>Browser: Success JSON; clear state cookie
 ```
 

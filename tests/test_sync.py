@@ -14,9 +14,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.crypto import encrypt
 from app.integrations.truelayer.auth import TOKEN_URL
-from app.integrations.truelayer.data import ACCOUNTS_URL
+from app.integrations.truelayer.data import ACCOUNTS_URL, ME_URL
 from app.models import Account, BalanceSnapshot, Connection, Transaction
-from app.services.sync import MAX_HISTORY, OVERLAP, SyncStatus, sync_all, sync_connection
+from app.services.connections import complete_connection
+from app.services.sync import (
+    FULL_HISTORY,
+    MAX_HISTORY,
+    OVERLAP,
+    SyncStatus,
+    sync_all,
+    sync_connection,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -228,6 +236,34 @@ async def test_bank_without_pending_support_still_syncs(sync, session_maker, ses
     result = await sync(conn_id)
 
     assert (result.status, result.transactions, result.pending) == (SyncStatus.SYNCED, 1, 0)
+
+
+@respx.mock
+async def test_connecting_a_bank_imports_its_full_history(session, truelayer_auth, http):
+    """Banks share more than 90 days only just after approval, so the first sync runs then."""
+    respx.post(TOKEN_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "access_token": "access-1",
+                "refresh_token": "refresh-1",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            },
+        )
+    )
+    respx.get(ME_URL).mock(return_value=results({"provider": {"provider_id": "ob-first-direct"}}))
+    routes = mock_bank(booked=[tx("b1", "-1")])
+    before = datetime.now(UTC)
+
+    connected = await complete_connection(session, "auth-code", truelayer_auth, http)
+
+    assert (connected.first_sync.status, connected.first_sync.transactions) == (
+        SyncStatus.SYNCED,
+        1,
+    )
+    asked_from = requested_from(routes["booked"])
+    assert before - FULL_HISTORY <= asked_from <= datetime.now(UTC) - FULL_HISTORY
 
 
 # --- how far back to ask --------------------------------------------------------------------
