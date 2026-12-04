@@ -74,4 +74,5 @@ def test_unique_constraints_are_named_after_all_their_columns(scratch):
         "uq_connections_provider_bank_id",
         "uq_accounts_connection_id_provider_account_id",
         "uq_transactions_account_id_provider_transaction_id",
+        "uq_balance_snapshots_account_id_as_of",
     }

@@ -43,7 +43,9 @@ async def request_json[M: BaseModel](
     if not response.is_success:
         error = read_error(response) if read_error else None
         if response.is_server_error:
-            raise TrueLayerUnavailable(f"TrueLayer {action} failed: HTTP {response.status_code}.")
+            raise TrueLayerUnavailable(
+                f"TrueLayer {action} failed: HTTP {response.status_code}.", response.status_code
+            )
         raise TrueLayerRejected(response.status_code, error)
 
     try:

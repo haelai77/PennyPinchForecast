@@ -5,7 +5,7 @@ Functions take plain values (tokens already encrypted) and don't commit.
 
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,4 +61,16 @@ async def get_connection_for_update(session: AsyncSession, connection_id: int) -
         .where(Connection.id == connection_id)
         .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
+    )
+
+
+async def list_connections(session: AsyncSession) -> list[Connection]:
+    return list((await session.scalars(select(Connection).order_by(Connection.id))).all())
+
+
+async def mark_synced(session: AsyncSession, connection_id: int, synced_at: datetime) -> None:
+    await session.execute(
+        update(Connection)
+        .where(Connection.id == connection_id)
+        .values(last_synced_at=synced_at, updated_at=func.now())
     )

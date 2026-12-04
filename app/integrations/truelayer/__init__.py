@@ -10,18 +10,24 @@ from app.integrations.truelayer.errors import (
 )
 from app.integrations.truelayer.schemas import (
     ConnectionMetadata,
+    TrueLayerAccount,
+    TrueLayerBalance,
     TrueLayerProvider,
     TrueLayerTokens,
+    TrueLayerTransaction,
 )
 
 __all__ = [
     "ConnectionMetadata",
+    "TrueLayerAccount",
     "TrueLayerAuthClient",
     "TrueLayerBadResponse",
+    "TrueLayerBalance",
     "TrueLayerDataClient",
     "TrueLayerError",
     "TrueLayerProvider",
     "TrueLayerRejected",
     "TrueLayerTokens",
+    "TrueLayerTransaction",
     "TrueLayerUnavailable",
 ]

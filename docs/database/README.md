@@ -1,6 +1,6 @@
 # Local PostgreSQL
 
-Local setup: FastAPI runs in WSL and connects to the PostgreSQL container defined in `compose.yaml` through `localhost:5432`. A Docker named volume preserves database files across container recreation. The schema is managed with Alembic; routes do not use the database yet. Production uses Neon instead; see the [deployment plan](../plans/03-deployment-architecture.md).
+Local setup: FastAPI runs in WSL and connects to the PostgreSQL container defined in `compose.yaml` through `localhost:5432`. A Docker named volume preserves database files across container recreation. The schema is managed with Alembic. Production uses Neon instead; see the [deployment plan](../plans/03-deployment-architecture.md).
 
 ## Files
 
@@ -91,10 +91,10 @@ erDiagram
   }
   balance_snapshots {
     bigint id PK
-    bigint account_id FK
+    bigint account_id FK "UK with as_of"
     numeric current "19,4"
     numeric available "19,4, nullable"
-    timestamptz as_of
+    timestamptz as_of "UK with account_id"
   }
   transactions {
     bigint id PK
@@ -112,7 +112,7 @@ erDiagram
   }
 ```
 
-Some columns are omitted for readability (timestamps, currency on child tables, descriptive fields). Deleting a connection cascades to its accounts, balances and transactions. `connections` has one row per bank (`provider` + `bank_id` is unique), so reconnecting a bank updates its row. Reconnecting with a second login at the same bank replaces the first (one login per bank). `oauth_attempts` is standalone: each row is a pending bank authorisation, deleted when the callback uses it.
+Some columns are omitted for readability (timestamps, currency on child tables, descriptive fields). Deleting a connection cascades to its accounts, balances and transactions. `connections` has one row per bank (`provider` + `bank_id` is unique), so reconnecting a bank updates its row. Reconnecting with a second login at the same bank replaces the first (one login per bank). `balance_snapshots` has one row per account and `as_of`, so syncing before the bank updates its balance adds nothing. `oauth_attempts` is standalone: each row is a pending bank authorisation, deleted when the callback uses it.
 
 ## Schema migrations
 

@@ -1,0 +1,345 @@
+"""Syncing copies TrueLayer data into Postgres once: repeat syncs and booked pending items don't
+double count, and a failing bank writes nothing and doesn't stop the others.
+"""
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import httpx
+import pytest
+import respx
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.crypto import encrypt
+from app.integrations.truelayer.auth import TOKEN_URL
+from app.integrations.truelayer.data import ACCOUNTS_URL
+from app.models import Account, BalanceSnapshot, Connection, Transaction
+from app.services.sync import MAX_HISTORY, OVERLAP, SyncStatus, sync_all, sync_connection
+
+pytestmark = pytest.mark.anyio
+
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+
+def tx(tx_id: str, amount: str, day: int = 20, **extra: Any) -> dict[str, Any]:
+    return {
+        "transaction_id": tx_id,
+        "timestamp": f"2026-11-{day:02d}T09:00:00+00:00",
+        "description": f"Item {tx_id}",
+        "amount": float(amount),
+        "currency": "GBP",
+        "transaction_type": "DEBIT" if amount.startswith("-") else "CREDIT",
+        "transaction_category": "PURCHASE",
+        "transaction_classification": ["Shopping"],
+        "merchant_name": "Shop",
+        **extra,
+    }
+
+
+def results(*items: dict[str, Any]) -> httpx.Response:
+    return httpx.Response(200, json={"results": list(items)})
+
+
+def mock_bank(
+    account_id: str = "acc-1",
+    *,
+    token: str = "access-1",
+    booked: list[dict[str, Any]] | None = None,
+    pending: list[dict[str, Any]] | httpx.Response | None = None,
+    balance_at: str = "2026-12-01T11:00:00+00:00",
+) -> dict[str, respx.Route]:
+    """Fake TrueLayer's Data API for one account, answering only requests with `token`."""
+    auth = {"Authorization": f"Bearer {token}"}
+    base = f"{ACCOUNTS_URL}/{account_id}"
+    account = {
+        "account_id": account_id,
+        "account_type": "TRANSACTION",
+        "display_name": "Current account",
+        "currency": "GBP",
+        "provider": {"provider_id": "ob-first-direct", "display_name": "first direct"},
+    }
+    balance = {
+        "currency": "GBP",
+        "current": 1234.56,
+        "available": 1200,
+        "update_timestamp": balance_at,
+    }
+    pending_response = pending if isinstance(pending, httpx.Response) else results(*(pending or []))
+    return {
+        "accounts": respx.get(ACCOUNTS_URL, headers=auth).mock(return_value=results(account)),
+        "balance": respx.get(f"{base}/balance", headers=auth).mock(return_value=results(balance)),
+        "booked": respx.get(f"{base}/transactions", headers=auth).mock(
+            return_value=results(*(booked or []))
+        ),
+        "pending": respx.get(f"{base}/transactions/pending", headers=auth).mock(
+            return_value=pending_response
+        ),
+    }
+
+
+async def make_connection(
+    session_maker: async_sessionmaker[AsyncSession],
+    bank_id: str = "ob-first-direct",
+    token: str = "access-1",
+    expires_at: datetime = NOW + timedelta(hours=1),
+) -> int:
+    async with session_maker() as session:
+        conn = Connection(
+            provider="truelayer",
+            bank_id=bank_id,
+            bank_name=bank_id.removeprefix("ob-"),
+            access_token=encrypt(token),
+            refresh_token=encrypt("refresh-1"),
+            access_token_expires_at=expires_at,
+        )
+        session.add(conn)
+        await session.commit()
+        return conn.id
+
+
+@pytest.fixture
+def sync(session_maker, truelayer_auth, http):
+    """Sync one connection at NOW, the way POST /sync would."""
+
+    async def run(connection_id: int, now: datetime = NOW):
+        async with session_maker() as session:
+            return await sync_connection(
+                session, connection_id, truelayer_auth, http, sessionmaker=session_maker, now=now
+            )
+
+    return run
+
+
+async def count(session: AsyncSession, model: type, *where: Any) -> int:
+    return await session.scalar(select(func.count()).select_from(model).where(*where)) or 0
+
+
+def requested_from(route: respx.Route) -> datetime:
+    return datetime.fromisoformat(route.calls.last.request.url.params["from"])
+
+
+# --- a normal sync ------------------------------------------------------------------------
+
+
+@respx.mock
+async def test_first_sync_stores_accounts_balance_and_transactions(sync, session_maker, session):
+    routes = mock_bank(booked=[tx("b1", "-12.34"), tx("b2", "1500")], pending=[tx("p1", "-5")])
+    conn_id = await make_connection(session_maker)
+
+    result = await sync(conn_id)
+
+    assert (result.status, result.accounts, result.transactions, result.pending) == (
+        SyncStatus.SYNCED,
+        1,
+        2,
+        1,
+    )
+    account = await session.scalar(select(Account))
+    assert (account.provider_account_id, account.kind, account.provider_name) == (
+        "acc-1",
+        "account",
+        "first direct",
+    )
+    balance = await session.scalar(select(BalanceSnapshot))
+    assert (balance.current, balance.available) == (Decimal("1234.56"), Decimal("1200"))
+
+    rows = {t.provider_transaction_id: t for t in await session.scalars(select(Transaction))}
+    assert rows["b1"].amount == Decimal("-12.34")  # exact, not a float
+    assert rows["b1"].category == "PURCHASE"
+    assert rows["b1"].raw["transaction_id"] == "b1"  # TrueLayer's original item is kept
+    assert (rows["b1"].is_pending, rows["p1"].is_pending) == (False, True)
+
+    assert requested_from(routes["booked"]) == NOW - MAX_HISTORY  # as far back as allowed
+    conn = await session.get(Connection, conn_id)
+    assert conn.last_synced_at == NOW
+
+
+@respx.mock
+async def test_syncing_twice_does_not_duplicate_anything(sync, session_maker, session):
+    mock_bank(booked=[tx("b1", "-12.34")], pending=[tx("p1", "-5")])
+    conn_id = await make_connection(session_maker)
+
+    await sync(conn_id)
+    second = await sync(conn_id)
+
+    assert second.balances == 0  # the bank's balance hadn't changed
+    assert await count(session, Account) == 1
+    assert await count(session, BalanceSnapshot) == 1
+    assert await count(session, Transaction) == 2
+
+
+@respx.mock
+async def test_a_new_bank_balance_adds_a_snapshot(sync, session_maker, session):
+    routes = mock_bank()
+    conn_id = await make_connection(session_maker)
+    await sync(conn_id)
+    routes["balance"].mock(
+        return_value=results(
+            {"currency": "GBP", "current": 1000, "update_timestamp": "2026-12-01T11:30:00Z"}
+        )
+    )
+
+    await sync(conn_id)
+
+    assert await count(session, BalanceSnapshot) == 2
+
+
+# --- pending transactions -----------------------------------------------------------------
+
+
+@respx.mock
+async def test_booking_a_pending_item_under_a_new_id_does_not_double_count(
+    sync, session_maker, session
+):
+    routes = mock_bank(pending=[tx("pending-1", "-50")])
+    conn_id = await make_connection(session_maker)
+    await sync(conn_id)
+    routes["booked"].mock(return_value=results(tx("booked-9", "-50")))
+    routes["pending"].mock(return_value=results())
+
+    await sync(conn_id)
+
+    total = await session.scalar(select(func.sum(Transaction.amount)))
+    assert total == Decimal("-50")
+    assert (await session.scalars(select(Transaction.provider_transaction_id))).all() == [
+        "booked-9"
+    ]
+
+
+@respx.mock
+async def test_pending_item_with_an_already_booked_id_is_skipped(sync, session_maker, session):
+    mock_bank(booked=[tx("same", "-20")], pending=[tx("same", "-20")])
+    conn_id = await make_connection(session_maker)
+
+    result = await sync(conn_id)
+
+    assert result.pending == 0
+    row = await session.scalar(select(Transaction))
+    assert row.is_pending is False
+
+
+@respx.mock
+async def test_bank_without_pending_support_still_syncs(sync, session_maker, session):
+    mock_bank(booked=[tx("b1", "-1")], pending=httpx.Response(501))
+    conn_id = await make_connection(session_maker)
+
+    result = await sync(conn_id)
+
+    assert (result.status, result.transactions, result.pending) == (SyncStatus.SYNCED, 1, 0)
+
+
+# --- how far back to ask --------------------------------------------------------------------
+
+
+NEWEST_BOOKED = datetime(2026, 11, 20, 9, tzinfo=UTC)
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("later", "expected_from"),
+    [
+        (NOW + timedelta(days=3), NEWEST_BOOKED - OVERLAP),
+        (NOW + timedelta(days=200), NOW + timedelta(days=200) - MAX_HISTORY),
+    ],
+    ids=["a-week-before-newest-booked", "never-beyond-max-history"],
+)
+async def test_next_sync_asks_from_a_week_before_the_newest_booked_item(
+    sync, session_maker, later, expected_from
+):
+    routes = mock_bank(booked=[tx("b1", "-1", day=20)])
+    conn_id = await make_connection(session_maker, expires_at=NOW + timedelta(days=365))
+    await sync(conn_id)
+
+    await sync(conn_id, now=later)
+
+    assert requested_from(routes["booked"]) == expected_from
+
+
+# --- tokens and failures ------------------------------------------------------------------
+
+
+@respx.mock
+async def test_expired_token_is_refreshed_before_reading_bank_data(sync, session_maker):
+    respx.post(TOKEN_URL).mock(
+        return_value=httpx.Response(
+            200, json={"access_token": "access-2", "expires_in": 3600, "token_type": "Bearer"}
+        )
+    )
+    routes = mock_bank(token="access-2")
+    conn_id = await make_connection(session_maker, expires_at=NOW - timedelta(minutes=1))
+
+    result = await sync(conn_id)
+
+    assert result.status == SyncStatus.SYNCED
+    assert routes["accounts"].called
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [401, 403])
+async def test_revoked_bank_needs_reconnecting_and_other_banks_still_sync(
+    session_maker, session, truelayer_auth, http, status
+):
+    revoked = await make_connection(session_maker, "ob-revoked", token="access-revoked")
+    respx.get(ACCOUNTS_URL, headers={"Authorization": "Bearer access-revoked"}).mock(
+        return_value=httpx.Response(status)
+    )
+    healthy = await make_connection(session_maker, "ob-healthy", token="access-healthy")
+    mock_bank(token="access-healthy", booked=[tx("b1", "-1")])
+
+    async with session_maker() as s:
+        results_ = await sync_all(s, truelayer_auth, http, sessionmaker=session_maker, now=NOW)
+
+    assert {r.connection_id: r.status for r in results_} == {
+        revoked: SyncStatus.RECONNECT_REQUIRED,
+        healthy: SyncStatus.SYNCED,
+    }
+    revoked_accounts = await count(session, Account, Account.connection_id == revoked)
+    assert revoked_accounts == 0
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [
+        (httpx.Response(503), SyncStatus.UNAVAILABLE),
+        (httpx.ConnectError("down"), SyncStatus.UNAVAILABLE),
+        (httpx.Response(200, json={"results": [{"amount": "not money"}]}), SyncStatus.FAILED),
+    ],
+    ids=["server-error", "unreachable", "malformed"],
+)
+async def test_failure_part_way_writes_nothing(
+    session_maker, session, truelayer_auth, http, failure, status
+):
+    routes = mock_bank(booked=[tx("b1", "-1")])
+    routes["pending"].mock(side_effect=[failure])
+    conn_id = await make_connection(session_maker)
+
+    async with session_maker() as s:
+        [result] = await sync_all(s, truelayer_auth, http, sessionmaker=session_maker, now=NOW)
+
+    assert result.status == status
+    assert await count(session, Account) == 0
+    assert await count(session, Transaction) == 0
+    conn = await session.get(Connection, conn_id)
+    assert conn.last_synced_at is None
+
+
+# --- endpoint -------------------------------------------------------------------------------
+
+
+@respx.mock
+async def test_sync_endpoint_reports_each_bank(client, session_maker):
+    now = datetime.now(UTC)
+    mock_bank(booked=[tx("b1", "-1")], balance_at=now.isoformat())
+    conn_id = await make_connection(session_maker, expires_at=now + timedelta(hours=1))
+
+    response = await client.post("/sync")
+
+    assert response.status_code == 200
+    [result] = response.json()
+    assert result["connection_id"] == conn_id
+    assert result["bank"] == "first-direct"
+    assert result["status"] == "synced"
+    assert result["transactions"] == 1
