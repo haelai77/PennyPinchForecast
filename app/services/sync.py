@@ -4,6 +4,9 @@ Each connection syncs in two phases:
 1. Fetch everything from TrueLayer, with no database transaction open.
 2. Write it all in one transaction and commit once. A failure part-way leaves nothing behind.
 
+The first sync, run straight after the user approves access at their bank, asks for full history:
+banks only allow more than 90 days within five minutes of that approval.
+
 Running a sync twice gives the same rows: accounts and booked transactions are upserted by
 TrueLayer's IDs, balances are unique per timestamp, and pending transactions are replaced.
 """
@@ -34,9 +37,10 @@ from app.repositories import connections as connections_repo
 from app.repositories import transactions as transactions_repo
 from app.services.tokens import ReconnectRequired, get_valid_access_token
 
-# History to request for an account seen for the first time. Banks only allow 90 days without
-# the user re-authenticating, so stay just inside that.
+# Without a fresh bank approval, banks allow only the last 90 days: stay just inside that.
 MAX_HISTORY = timedelta(days=89)
+# Within five minutes of the approval, ask for this much; banks return what they keep.
+FULL_HISTORY = timedelta(days=6 * 365)
 # Re-read this far before the newest booked transaction: banks sometimes book items late.
 OVERLAP = timedelta(days=7)
 # The Data API answers these when the token or consent is no longer valid.
@@ -85,24 +89,45 @@ async def sync_all(
     ids = [(c.id, c.bank_name or c.bank_id) for c in connections]
     await session.commit()  # end the read transaction before calling TrueLayer
 
-    results = []
-    for connection_id, bank in ids:
-        try:
-            results.append(
-                await sync_connection(
-                    session, connection_id, auth, http, sessionmaker=sessionmaker, now=now
-                )
-            )
-        except ReconnectRequired as exc:
-            await session.rollback()
-            results.append(_failed(connection_id, bank, SyncStatus.RECONNECT_REQUIRED, exc))
-        except TrueLayerUnavailable as exc:
-            await session.rollback()
-            results.append(_failed(connection_id, bank, SyncStatus.UNAVAILABLE, exc))
-        except TrueLayerError as exc:
-            await session.rollback()
-            results.append(_failed(connection_id, bank, SyncStatus.FAILED, exc))
-    return results
+    return [
+        await try_sync_connection(
+            session, connection_id, bank, auth, http, sessionmaker=sessionmaker, now=now
+        )
+        for connection_id, bank in ids
+    ]
+
+
+async def try_sync_connection(
+    session: AsyncSession,
+    connection_id: int,
+    bank: str,
+    auth: TrueLayerAuthClient,
+    http: httpx.AsyncClient,
+    *,
+    full_history: bool = False,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
+    now: datetime | None = None,
+) -> SyncResult:
+    """Like sync_connection, but a TrueLayer failure becomes a result instead of an exception."""
+    try:
+        return await sync_connection(
+            session,
+            connection_id,
+            auth,
+            http,
+            full_history=full_history,
+            sessionmaker=sessionmaker,
+            now=now,
+        )
+    except ReconnectRequired as exc:
+        status: SyncStatus = SyncStatus.RECONNECT_REQUIRED
+        error: Exception = exc
+    except TrueLayerUnavailable as exc:
+        status, error = SyncStatus.UNAVAILABLE, exc
+    except TrueLayerError as exc:
+        status, error = SyncStatus.FAILED, exc
+    await session.rollback()  # nothing from this bank is written
+    return SyncResult(connection_id, bank, status, message=str(error))
 
 
 async def sync_connection(
@@ -111,11 +136,13 @@ async def sync_connection(
     auth: TrueLayerAuthClient,
     http: httpx.AsyncClient,
     *,
+    full_history: bool = False,
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
     now: datetime | None = None,
 ) -> SyncResult:
     """Sync one bank and commit. Raises ReconnectRequired or a TrueLayerError on failure.
 
+    `full_history` asks for FULL_HISTORY; only use it within five minutes of the bank approval.
     `sessionmaker` and `now` are for tests; the token refresh uses them too.
     """
     now = now or datetime.now(UTC)
@@ -129,7 +156,8 @@ async def sync_connection(
     # Before any write to the connection row: a refresh needs that row's lock.
     token = await get_valid_access_token(connection, auth, sessionmaker=sessionmaker, now=now)
     try:
-        fetched = await _fetch(TrueLayerDataClient(http, token), newest, now)
+        since = now - FULL_HISTORY if full_history else None
+        fetched = await _fetch(TrueLayerDataClient(http, token), newest, now, since)
     except TrueLayerRejected as exc:
         if exc.status_code in RECONNECT_STATUSES:
             raise ReconnectRequired(f"TrueLayer no longer gives access to {bank}.") from exc
@@ -141,11 +169,14 @@ async def sync_connection(
 
 
 async def _fetch(
-    data: TrueLayerDataClient, newest: dict[str, datetime], now: datetime
+    data: TrueLayerDataClient,
+    newest: dict[str, datetime],
+    now: datetime,
+    full_history_since: datetime | None,
 ) -> list[_FetchedAccount]:
     fetched = []
     for account in await data.accounts():
-        since = _history_start(newest.get(account.account_id), now)
+        since = full_history_since or _history_start(newest.get(account.account_id), now)
         fetched.append(
             _FetchedAccount(
                 account=account,
@@ -200,10 +231,6 @@ async def _write(
         pending=pending,
         balances=balances,
     )
-
-
-def _failed(connection_id: int, bank: str, status: SyncStatus, exc: Exception) -> SyncResult:
-    return SyncResult(connection_id, bank, status, message=str(exc))
 
 
 def _account_values(account: TrueLayerAccount) -> accounts_repo.AccountValues:

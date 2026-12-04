@@ -51,7 +51,9 @@ sequenceDiagram
     S->>D: TrueLayerDataClient(http, access_token)
     D->>TL: GET /data/v1/me
     TL-->>D: bank, consent expiry
-    S->>DB: encrypt tokens, upsert row
+    S->>DB: encrypt tokens, upsert row, commit
+    S->>D: first sync: same steps as below, full history
+    Note over S,TL: banks share more than 90 days only within 5 min of approval
 
     Note over R,TL: Sync (services/sync.py)
     R->>S: sync_all(auth, http)

@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import decrypt
 from app.integrations.truelayer.auth import SCOPES, TOKEN_URL
-from app.integrations.truelayer.data import ME_URL
+from app.integrations.truelayer.data import ACCOUNTS_URL, ME_URL
 from app.models import Connection, OAuthAttempt
 from app.repositories.oauth_attempts import create_oauth_attempt
 
@@ -50,6 +50,11 @@ def me_response(bank_id: str = "ob-first-direct", name: str = "first direct") ->
             ]
         },
     )
+
+
+def no_accounts() -> respx.Route:
+    """The first sync after connecting: a bank with no accounts, so it imports nothing."""
+    return respx.get(ACCOUNTS_URL).mock(return_value=httpx.Response(200, json={"results": []}))
 
 
 def state_cookie(response: httpx.Response):
@@ -153,6 +158,7 @@ async def test_start_refuses_when_misconfigured(client, session, override_settin
 
 @respx.mock
 async def test_successful_callback_stores_encrypted_tokens(client, session):
+    no_accounts()
     token_route = respx.post(TOKEN_URL).mock(return_value=token_response())
     me_route = respx.get(ME_URL).mock(return_value=me_response())
     state = await start(client)
@@ -160,7 +166,9 @@ async def test_successful_callback_stores_encrypted_tokens(client, session):
     response = await callback(client, state, code="auth-code")
 
     assert response.status_code == 200
-    assert response.json() == {"message": "Connected first direct."}
+    assert response.json() == {
+        "message": "Connected first direct. Imported 0 transactions from 0 accounts."
+    }
     assert "access-1" not in response.text
     cleared = state_cookie(response)
     assert cleared["max-age"] == "0"
@@ -189,6 +197,7 @@ async def test_successful_callback_stores_encrypted_tokens(client, session):
 
 @respx.mock
 async def test_browser_cookie_jar_carries_the_state(client):
+    no_accounts()
     """No hand-built cookie: proves the cookie's path really reaches the callback."""
     respx.post(TOKEN_URL).mock(return_value=token_response())
     respx.get(ME_URL).mock(return_value=me_response())
@@ -202,6 +211,7 @@ async def test_browser_cookie_jar_carries_the_state(client):
 
 @respx.mock
 async def test_reconnecting_the_same_bank_replaces_its_details(client, session):
+    no_accounts()
     respx.post(TOKEN_URL).mock(
         side_effect=[
             token_response("access-1", "refresh-1"),
@@ -232,6 +242,7 @@ async def test_reconnecting_the_same_bank_replaces_its_details(client, session):
 
 @respx.mock
 async def test_reconnect_without_a_refresh_token_keeps_the_stored_one(client, session):
+    no_accounts()
     no_refresh = httpx.Response(
         200, json={"access_token": "access-2", "expires_in": 3600, "token_type": "Bearer"}
     )
@@ -248,6 +259,7 @@ async def test_reconnect_without_a_refresh_token_keeps_the_stored_one(client, se
 
 @respx.mock
 async def test_a_second_bank_gets_its_own_connection(client, session):
+    no_accounts()
     respx.post(TOKEN_URL).mock(return_value=token_response())
     respx.get(ME_URL).mock(side_effect=[me_response(), me_response("ob-chase", "Chase")])
 
@@ -256,6 +268,19 @@ async def test_a_second_bank_gets_its_own_connection(client, session):
 
     bank_ids = (await session.scalars(select(Connection.bank_id))).all()
     assert sorted(bank_ids) == ["ob-chase", "ob-first-direct"]
+
+
+@respx.mock
+async def test_failed_first_import_keeps_the_connection(client, session):
+    respx.post(TOKEN_URL).mock(return_value=token_response())
+    respx.get(ME_URL).mock(return_value=me_response())
+    respx.get(ACCOUNTS_URL).mock(return_value=httpx.Response(503))
+
+    response = await callback(client, await start(client), code="auth-code")
+
+    assert response.status_code == 200
+    assert "importing its history failed (unavailable)" in response.json()["message"]
+    assert await count(session, Connection) == 1  # /sync can retry later
 
 
 # --- callback: rejected before TrueLayer is called -----------------------------------------
@@ -304,6 +329,7 @@ async def test_starting_clears_out_expired_attempts(client, session):
 
 @respx.mock
 async def test_callback_cannot_be_replayed(client):
+    no_accounts()
     token_route = respx.post(TOKEN_URL).mock(return_value=token_response())
     respx.get(ME_URL).mock(return_value=me_response())
     state = await start(client)
