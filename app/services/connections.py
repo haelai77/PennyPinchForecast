@@ -2,10 +2,10 @@
 
 from dataclasses import dataclass
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings
-from app.integrations.truelayer import exchange_code, get_connection_metadata
+from app.integrations.truelayer import TrueLayerAuthClient, TrueLayerDataClient
 from app.models import Provider
 from app.repositories import connections as connections_repo
 from app.services.tokens import encrypt_tokens
@@ -25,14 +25,15 @@ class ConnectedBank:
 
 
 async def complete_connection(
-    session: AsyncSession, code: str, settings: Settings
+    session: AsyncSession, code: str, auth: TrueLayerAuthClient, http: httpx.AsyncClient
 ) -> ConnectedBank:
     """Exchange the code, find out which bank it is for, and save the encrypted tokens.
 
     Raises TrueLayerError subclasses if TrueLayer fails; nothing is saved in that case.
     """
-    tokens = await exchange_code(code, settings)
-    metadata = await get_connection_metadata(tokens.access_token.get_secret_value())
+    tokens = await auth.exchange_code(code)
+    data = TrueLayerDataClient(http, tokens.access_token.get_secret_value())
+    metadata = await data.me()
     encrypted = encrypt_tokens(tokens)
     connection = await connections_repo.upsert_connection(
         session,

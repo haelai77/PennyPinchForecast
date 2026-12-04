@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -10,9 +11,8 @@ import respx
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import get_settings
 from app.core.crypto import decrypt, encrypt
-from app.integrations.truelayer import TrueLayerRejected, TrueLayerUnavailable
+from app.integrations.truelayer import TrueLayerAuthClient, TrueLayerRejected, TrueLayerUnavailable
 from app.integrations.truelayer.auth import TOKEN_URL
 from app.models import Account, Connection
 from app.services.tokens import REFRESH_MARGIN, ReconnectRequired, get_valid_access_token
@@ -55,12 +55,16 @@ async def load(session: AsyncSession, connection_id: int) -> Connection:
     return conn
 
 
-async def valid_token(
-    session_maker: async_sessionmaker[AsyncSession], connection: Connection
-) -> str:
-    return await get_valid_access_token(
-        connection, get_settings(), sessionmaker=session_maker, now=NOW
-    )
+@pytest.fixture
+def valid_token(
+    session_maker: async_sessionmaker[AsyncSession], truelayer_auth: TrueLayerAuthClient
+) -> Callable[[Connection], Awaitable[str]]:
+    async def call(connection: Connection) -> str:
+        return await get_valid_access_token(
+            connection, truelayer_auth, sessionmaker=session_maker, now=NOW
+        )
+
+    return call
 
 
 async def stored_tokens(
@@ -72,20 +76,20 @@ async def stored_tokens(
 
 
 @respx.mock
-async def test_token_just_outside_the_margin_is_not_refreshed(session_maker, session):
+async def test_token_just_outside_the_margin_is_not_refreshed(valid_token, session_maker, session):
     route = respx.post(TOKEN_URL)
     conn_id = await make_connection(session_maker, NOW + REFRESH_MARGIN + timedelta(seconds=1))
 
-    assert await valid_token(session_maker, await load(session, conn_id)) == "access-1"
+    assert await valid_token(await load(session, conn_id)) == "access-1"
     assert not route.called
 
 
 @respx.mock
-async def test_token_at_the_margin_is_refreshed_and_saved(session_maker, session):
+async def test_token_at_the_margin_is_refreshed_and_saved(valid_token, session_maker, session):
     route = respx.post(TOKEN_URL).mock(return_value=refreshed())
     conn_id = await make_connection(session_maker, NOW + REFRESH_MARGIN)
 
-    assert await valid_token(session_maker, await load(session, conn_id)) == "access-2"
+    assert await valid_token(await load(session, conn_id)) == "access-2"
 
     form = route.calls.last.request.content
     assert b"grant_type=refresh_token" in form
@@ -94,23 +98,27 @@ async def test_token_at_the_margin_is_refreshed_and_saved(session_maker, session
 
 
 @respx.mock
-async def test_refresh_token_is_kept_when_truelayer_does_not_rotate_it(session_maker, session):
+async def test_refresh_token_is_kept_when_truelayer_does_not_rotate_it(
+    valid_token, session_maker, session
+):
     respx.post(TOKEN_URL).mock(return_value=refreshed(refresh=None))
     conn_id = await make_connection(session_maker, NOW - timedelta(seconds=5))
 
-    await valid_token(session_maker, await load(session, conn_id))
+    await valid_token(await load(session, conn_id))
 
     assert await stored_tokens(session_maker, conn_id) == ("access-2", "refresh-1")
 
 
-async def test_expired_token_without_refresh_token_requires_reconnect(session_maker, session):
+async def test_expired_token_without_refresh_token_requires_reconnect(
+    valid_token, session_maker, session
+):
     conn_id = await make_connection(session_maker, NOW - timedelta(seconds=5), refresh=None)
 
     with pytest.raises(ReconnectRequired):
-        await valid_token(session_maker, await load(session, conn_id))
+        await valid_token(await load(session, conn_id))
 
 
-async def test_deleted_connection_requires_reconnect(session_maker, session):
+async def test_deleted_connection_requires_reconnect(valid_token, session_maker, session):
     conn_id = await make_connection(session_maker, NOW - timedelta(seconds=5))
     conn = await load(session, conn_id)
     async with session_maker() as other:
@@ -118,7 +126,7 @@ async def test_deleted_connection_requires_reconnect(session_maker, session):
         await other.commit()
 
     with pytest.raises(ReconnectRequired):
-        await valid_token(session_maker, conn)
+        await valid_token(conn)
 
 
 @respx.mock
@@ -134,19 +142,19 @@ async def test_deleted_connection_requires_reconnect(session_maker, session):
     ids=["invalid-grant", "unauthorized", "invalid-client", "server-error", "unreachable"],
 )
 async def test_failed_refresh_raises_and_keeps_stored_tokens(
-    session_maker, session, failure, expected
+    valid_token, session_maker, session, failure, expected
 ):
     respx.post(TOKEN_URL).mock(side_effect=[failure])
     conn_id = await make_connection(session_maker, NOW - timedelta(seconds=5))
 
     with pytest.raises(expected):
-        await valid_token(session_maker, await load(session, conn_id))
+        await valid_token(await load(session, conn_id))
 
     assert await stored_tokens(session_maker, conn_id) == ("access-1", "refresh-1")
 
 
 @respx.mock
-async def test_failed_refresh_leaves_the_callers_session_alone(session_maker, session):
+async def test_failed_refresh_leaves_the_callers_session_alone(valid_token, session_maker, session):
     """A sync mid-way through its own work must keep that work and its loaded objects."""
     respx.post(TOKEN_URL).mock(side_effect=[httpx.Response(502)])
     conn_id = await make_connection(session_maker, NOW - timedelta(seconds=5))
@@ -162,7 +170,7 @@ async def test_failed_refresh_leaves_the_callers_session_alone(session_maker, se
     await session.flush()
 
     with pytest.raises(TrueLayerUnavailable):
-        await valid_token(session_maker, conn)
+        await valid_token(conn)
 
     assert conn.bank_name == "first direct"  # still loaded: no rollback expired it
     assert pending in session
@@ -170,7 +178,9 @@ async def test_failed_refresh_leaves_the_callers_session_alone(session_maker, se
 
 
 @respx.mock
-async def test_refresh_token_is_redacted_from_error_logs(session_maker, session, caplog):
+async def test_refresh_token_is_redacted_from_error_logs(
+    valid_token, session_maker, session, caplog
+):
     respx.post(TOKEN_URL).mock(
         return_value=httpx.Response(
             400, json={"error": "invalid_request", "error_description": "bad token refresh-1"}
@@ -182,20 +192,20 @@ async def test_refresh_token_is_redacted_from_error_logs(session_maker, session,
         caplog.at_level(logging.WARNING, logger="app.integrations.truelayer.auth"),
         pytest.raises(TrueLayerRejected),
     ):
-        await valid_token(session_maker, await load(session, conn_id))
+        await valid_token(await load(session, conn_id))
 
     assert "refresh-1" not in caplog.text
     assert "[REDACTED]" in caplog.text
 
 
 @respx.mock
-async def test_concurrent_refreshes_spend_the_refresh_token_once(session_maker):
+async def test_concurrent_refreshes_spend_the_refresh_token_once(valid_token, session_maker):
     route = respx.post(TOKEN_URL).mock(return_value=refreshed())
     conn_id = await make_connection(session_maker, NOW - timedelta(seconds=5))
 
     async def refresh_in_own_session() -> str:
         async with session_maker() as s:
-            return await valid_token(session_maker, await load(s, conn_id))
+            return await valid_token(await load(s, conn_id))
 
     tokens = await asyncio.gather(refresh_in_own_session(), refresh_in_own_session())
 

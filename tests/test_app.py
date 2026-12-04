@@ -65,3 +65,14 @@ def test_startup_fails_without_a_usable_encryption_key(monkeypatch):
 
     with pytest.raises(ValueError, match="TOKEN_ENCRYPTION_KEY"), TestClient(main.create_app()):
         pass
+
+
+def test_lifespan_shares_one_http_client_and_closes_it():
+    app = main.create_app()
+
+    with TestClient(app):
+        http = app.state.http
+        assert app.state.truelayer_auth._http is http
+        assert not http.is_closed
+
+    assert http.is_closed

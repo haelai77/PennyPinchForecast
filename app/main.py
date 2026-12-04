@@ -1,4 +1,7 @@
-"""App entry point: `create_app()` wires routers, error handlers, log redaction and lifespan."""
+"""App entry point: `create_app()` wires routers, error handlers, log redaction and lifespan.
+
+The lifespan creates the shared HTTP client and TrueLayer auth client, and closes them at shutdown.
+"""
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -10,6 +13,7 @@ from app.core.config import get_settings
 from app.core.crypto import get_fernet
 from app.core.db import dispose_engine
 from app.core.logging import redact_query_strings
+from app.dependencies import build_truelayer_auth, new_http_client
 from app.integrations.truelayer import TrueLayerError, TrueLayerUnavailable
 from app.routers.connections import CALLBACK_PATH
 from app.routers.connections import router as connections_router
@@ -19,8 +23,13 @@ from app.services.tokens import ReconnectRequired
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     get_fernet()  # runs at start up: fail now if TOKEN_ENCRYPTION_KEY is missing or invalid
-    yield
-    await dispose_engine()  # runs at shutdown
+    # One HTTP connection pool for the whole app, shared by every TrueLayer client.
+    async with new_http_client() as http:
+        app.state.http = http
+        app.state.truelayer_auth = build_truelayer_auth(http, get_settings())
+        yield
+    # Shutdown: the HTTP client is closed by `async with`; then close the database pool.
+    await dispose_engine()
 
 
 async def _reconnect_required(request: Request, exc: Exception) -> JSONResponse:

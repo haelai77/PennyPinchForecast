@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterator
 from pathlib import Path
+from typing import Annotated
 
 import httpx
 import psycopg
@@ -15,6 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from cryptography.fernet import Fernet
+from fastapi import Depends
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -73,6 +75,13 @@ os.environ.update(
 from app.core.config import get_settings  # noqa: E402
 from app.core.crypto import get_fernet  # noqa: E402
 from app.core.db import get_engine, get_session  # noqa: E402
+from app.dependencies import (  # noqa: E402
+    build_truelayer_auth,
+    get_http_client,
+    get_truelayer_auth,
+    new_http_client,
+)
+from app.integrations.truelayer import TrueLayerAuthClient  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
 
@@ -154,14 +163,33 @@ async def session(
 
 
 @pytest.fixture
+async def http() -> AsyncGenerator[httpx.AsyncClient]:
+    """The outgoing HTTP client the lifespan would create. respx intercepts its requests."""
+    async with new_http_client() as c:
+        yield c
+
+
+@pytest.fixture
+def truelayer_auth(http: httpx.AsyncClient) -> TrueLayerAuthClient:
+    return build_truelayer_auth(http, get_settings())
+
+
+@pytest.fixture
 async def client(
-    session_maker: async_sessionmaker[AsyncSession],
+    session_maker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient
 ) -> AsyncGenerator[httpx.AsyncClient]:
+    """Calls the app in-process. ASGITransport skips the lifespan, so its objects are injected."""
+
     async def override_session() -> AsyncGenerator[AsyncSession]:
         async with session_maker() as s:
             yield s
 
+    def override_auth(settings: Annotated[Settings, Depends(get_settings)]) -> TrueLayerAuthClient:
+        return build_truelayer_auth(http, settings)  # follows override_settings below
+
     app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_http_client] = lambda: http
+    app.dependency_overrides[get_truelayer_auth] = override_auth
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
