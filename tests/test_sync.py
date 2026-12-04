@@ -25,6 +25,7 @@ from app.services.sync import (
     sync_all,
     sync_connection,
 )
+from app.services.tokens import ReconnectRequired
 
 pytestmark = pytest.mark.anyio
 
@@ -273,24 +274,63 @@ NEWEST_BOOKED = datetime(2026, 11, 20, 9, tzinfo=UTC)
 
 
 @respx.mock
-@pytest.mark.parametrize(
-    ("later", "expected_from"),
-    [
-        (NOW + timedelta(days=3), NEWEST_BOOKED - OVERLAP),
-        (NOW + timedelta(days=200), NOW + timedelta(days=200) - MAX_HISTORY),
-    ],
-    ids=["a-week-before-newest-booked", "never-beyond-max-history"],
-)
-async def test_next_sync_asks_from_a_week_before_the_newest_booked_item(
-    sync, session_maker, later, expected_from
-):
+async def test_next_sync_asks_from_a_week_before_the_newest_booked_item(sync, session_maker):
     routes = mock_bank(booked=[tx("b1", "-1", day=20)])
     conn_id = await make_connection(session_maker, expires_at=NOW + timedelta(days=365))
     await sync(conn_id)
 
-    await sync(conn_id, now=later)
+    await sync(conn_id, now=NOW + timedelta(days=3))
 
-    assert requested_from(routes["booked"]) == expected_from
+    assert requested_from(routes["booked"]) == NEWEST_BOOKED - OVERLAP
+
+
+@respx.mock
+async def test_quiet_account_never_asks_beyond_max_history(sync, session_maker):
+    """No new transactions for months is not a gap: regular syncs covered that time."""
+    routes = mock_bank(booked=[tx("b1", "-1", day=20)])
+    conn_id = await make_connection(session_maker, expires_at=NOW + timedelta(days=365))
+    for days in (0, 50, 100):
+        result = await sync(conn_id, now=NOW + timedelta(days=days))
+
+    assert result.status == SyncStatus.SYNCED
+    assert requested_from(routes["booked"]) == NOW + timedelta(days=100) - MAX_HISTORY
+
+
+@respx.mock
+async def test_sync_after_a_long_gap_requires_reconnecting(sync, session_maker, session):
+    """The bank can't share the missing months without a fresh approval, so don't guess."""
+    routes = mock_bank(booked=[tx("b1", "-1", day=20)])
+    conn_id = await make_connection(session_maker, expires_at=NOW + timedelta(days=365))
+    await sync(conn_id)
+
+    with pytest.raises(ReconnectRequired, match="Reconnect"):
+        await sync(conn_id, now=NOW + MAX_HISTORY - OVERLAP + timedelta(days=1))
+
+    assert routes["booked"].call_count == 1  # nothing fetched for the refused sync
+
+
+@respx.mock
+async def test_reconnecting_imports_full_history_and_clears_the_gap(
+    sync, session_maker, truelayer_auth, http
+):
+    routes = mock_bank(booked=[tx("b1", "-1", day=20)])
+    conn_id = await make_connection(session_maker, expires_at=NOW + timedelta(days=365))
+    await sync(conn_id)
+    later = NOW + timedelta(days=200)
+
+    async with session_maker() as s:  # what the callback runs after a reconnect
+        await sync_connection(
+            s,
+            conn_id,
+            truelayer_auth,
+            http,
+            full_history=True,
+            sessionmaker=session_maker,
+            now=later,
+        )
+    assert requested_from(routes["booked"]) == later - FULL_HISTORY
+
+    assert (await sync(conn_id, now=later + timedelta(days=1))).status == SyncStatus.SYNCED
 
 
 # --- tokens and failures ------------------------------------------------------------------
