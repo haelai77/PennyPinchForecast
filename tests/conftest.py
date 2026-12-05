@@ -70,6 +70,9 @@ os.environ.update(
     TRUELAYER_CLIENT_ID="test-client-id",
     TRUELAYER_CLIENT_SECRET="test-client-secret",
     TRUELAYER_REDIRECT_URI="http://test/connections/truelayer/callback",
+    # Never reach a real Trading 212 account from tests, whatever .env contains.
+    TRADING212_API_KEY="",
+    TRADING212_API_SECRET="",
 )
 
 from app.core.config import get_settings  # noqa: E402
