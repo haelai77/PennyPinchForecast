@@ -8,6 +8,7 @@ class Provider(StrEnum):
 
     TRUELAYER = "truelayer"
     STATEMENT_IMPORT = "statement_import"  # uploaded statements (Chase UK): no tokens, no sync
+    TRADING212 = "trading212"  # synced with an API key from settings, not OAuth tokens
 
 
 class AccountKind(StrEnum):
@@ -15,3 +16,4 @@ class AccountKind(StrEnum):
 
     ACCOUNT = "account"
     CARD = "card"
+    INVESTMENT = "investment"  # e.g. Trading 212: its value moves with markets

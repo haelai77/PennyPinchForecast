@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, time
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.integrations.chase import Statement, StatementTransaction
-from app.models import AccountKind
+from app.models import AccountKind, Provider
 from app.repositories import accounts as accounts_repo
 from app.repositories import balance_snapshots as balances_repo
 from app.repositories import connections as connections_repo
@@ -40,8 +40,8 @@ class ImportResult:
 
 async def import_chase_statement(session: AsyncSession, statement: Statement) -> ImportResult:
     """Store a parsed Chase statement under its account, then commit once."""
-    connection_id = await connections_repo.get_or_create_import_connection(
-        session, CHASE_BANK_ID, "Chase"
+    connection_id = await connections_repo.get_or_create_tokenless_connection(
+        session, Provider.STATEMENT_IMPORT, CHASE_BANK_ID, "Chase"
     )
     account = accounts_repo.AccountValues(
         # The account's name in the app, e.g. "Gold Mines", identifies it across statements.

@@ -4,10 +4,13 @@ The lifespan in main.py stores them on `app.state`; endpoints ask for them with 
 can swap them through `app.dependency_overrides`.
 """
 
-import httpx
-from fastapi import Request
+from typing import Annotated
 
-from app.core.config import Settings
+import httpx
+from fastapi import Depends, Request
+
+from app.core.config import Settings, get_settings
+from app.integrations.trading212 import Trading212Client
 from app.integrations.truelayer import TrueLayerAuthClient
 
 # Applies to every outgoing request made with the shared client.
@@ -20,6 +23,7 @@ def new_http_client() -> httpx.AsyncClient:
 
 
 def build_truelayer_auth(http: httpx.AsyncClient, settings: Settings) -> TrueLayerAuthClient:
+    """The TrueLayer auth client for the app's credentials in `settings`."""
     return TrueLayerAuthClient(
         http,
         client_id=settings.truelayer_client_id,
@@ -29,8 +33,21 @@ def build_truelayer_auth(http: httpx.AsyncClient, settings: Settings) -> TrueLay
 
 
 def get_http_client(request: Request) -> httpx.AsyncClient:
+    """The shared outgoing HTTP client created by the lifespan."""
     return request.app.state.http
 
 
 def get_truelayer_auth(request: Request) -> TrueLayerAuthClient:
+    """The TrueLayer auth client created by the lifespan."""
     return request.app.state.truelayer_auth
+
+
+def get_trading212_client(
+    http: Annotated[httpx.AsyncClient, Depends(get_http_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Trading212Client | None:
+    """A Trading 212 client if an API key is configured, else None (Trading 212 isn't synced)."""
+    secret = settings.trading212_api_secret.get_secret_value()
+    if not settings.trading212_api_key or not secret:
+        return None
+    return Trading212Client(http, settings.trading212_api_key, secret, settings.trading212_base_url)

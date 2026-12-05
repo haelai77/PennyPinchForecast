@@ -1,7 +1,8 @@
 """The balance forecast: the rules baseline run on the total across all accounts in one currency.
 
 Transfers between your own connected accounts cancel out in the total, so the forecast only
-follows real income and spending.
+follows real income and spending. Investment accounts (Trading 212) count as the money moved into
+them, not their market value, so share prices don't move a cash forecast.
 """
 
 from datetime import timedelta
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.forecasting import methods, recurring
 from app.forecasting.series import AccountHistory, Txn, total_daily_balances
+from app.models import AccountKind
 from app.repositories import accounts as accounts_repo
 from app.repositories import transactions as transactions_repo
 from app.schemas.forecast import ForecastDay, ForecastOut, ScheduledPayment
@@ -22,20 +24,33 @@ class NoForecastData(Exception):
 
 async def load_account_histories(session: AsyncSession, currency: str) -> list[AccountHistory]:
     """Each account's booked transactions and newest balance, for accounts in `currency`."""
-    newest_balance = {
-        row.account.id: row.balance
+    accounts = [
+        row
         for row in await accounts_repo.list_accounts(session)
         if row.account.currency == currency and row.balance is not None
-    }
-    txns: dict[int, list[Txn]] = {account_id: [] for account_id in newest_balance}
-    rows = await transactions_repo.booked_for_accounts(session, newest_balance)
-    for account_id, booked_at, amount, description, category in rows:
-        txns[account_id].append(Txn(booked_at.date(), amount, description, category))
-    return [
-        AccountHistory(txns[i], balance.current, balance.as_of.date())
-        for i, balance in newest_balance.items()
-        if txns[i]  # no transactions yet: nothing to rebuild a history from
     ]
+    txns: dict[int, list[Txn]] = {row.account.id: [] for row in accounts}
+    for (
+        account_id,
+        booked_at,
+        amount,
+        description,
+        category,
+    ) in await transactions_repo.booked_for_accounts(session, txns):
+        txns[account_id].append(Txn(booked_at.date(), amount, description, category))
+
+    histories = []
+    for row in accounts:
+        history = txns[row.account.id]
+        if not history:
+            continue  # no transactions yet: nothing to rebuild a history from
+        if row.account.kind == AccountKind.INVESTMENT:
+            # What was moved there (money in minus money out), not its market value.
+            balance = sum((t.amount for t in history), Decimal(0))
+        else:
+            balance = row.balance.current
+        histories.append(AccountHistory(history, balance, row.balance.as_of.date()))
+    return histories
 
 
 async def forecast_total(session: AsyncSession, days: int, currency: str) -> ForecastOut:
