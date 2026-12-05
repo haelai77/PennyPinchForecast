@@ -23,12 +23,11 @@ import matplotlib
 matplotlib.use("Agg")  # draw to files, no window
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from sqlalchemy import select  # noqa: E402
 
 from app.core.db import get_sessionmaker  # noqa: E402
 from app.forecasting import methods  # noqa: E402
 from app.forecasting.series import AccountHistory, Txn, total_daily_balances  # noqa: E402
-from app.models import BalanceSnapshot, Transaction  # noqa: E402
+from app.services.forecast import load_account_histories  # noqa: E402
 
 HORIZON = 30
 STEP_DAYS = 7  # one origin a week
@@ -47,32 +46,9 @@ COLOURS = {
 
 
 async def load_accounts() -> list[AccountHistory]:
-    """Each account's booked transactions and its newest balance, from the local database."""
+    """Each GBP account's booked transactions and newest balance, from the local database."""
     async with get_sessionmaker()() as session:
-        rows = await session.execute(
-            select(
-                Transaction.account_id,
-                Transaction.booked_at,
-                Transaction.amount,
-                Transaction.description,
-                Transaction.category,
-            ).where(Transaction.is_pending.is_(False))
-        )
-        txns_by_account: dict[int, list[Txn]] = {}
-        for account_id, booked_at, amount, description, category in rows:
-            txn = Txn(booked_at.date(), amount, description, category)
-            txns_by_account.setdefault(account_id, []).append(txn)
-
-        accounts = []
-        for account_id, txns in txns_by_account.items():
-            newest = await session.scalar(
-                select(BalanceSnapshot)
-                .where(BalanceSnapshot.account_id == account_id)
-                .order_by(BalanceSnapshot.as_of.desc())
-                .limit(1)
-            )
-            if newest is not None:
-                accounts.append(AccountHistory(txns, newest.current, newest.as_of.date()))
+        accounts = await load_account_histories(session, "GBP")
     if not accounts:
         raise SystemExit("No synced data: connect a bank and POST /sync first.")
     return accounts
