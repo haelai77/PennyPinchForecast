@@ -39,7 +39,7 @@ async def test_forecast_follows_the_scheduled_payments(client, session):
         ("2026-12-01", "-800.0000"),
         ("2026-12-28", "2000.0000"),
     ]
-    assert body["days"][0]["balance"] == "200.0000"  # rent left on 1 Dec
+    assert body["days"][0]["balance"] == "200.00"  # rent left on 1 Dec
     assert body["lowest"]["day"] == "2026-12-01"
     assert body["goes_below_zero"] is False
 
@@ -50,7 +50,7 @@ async def test_forecast_warns_when_the_balance_would_go_below_zero(client, sessi
     body = (await client.get("/forecast")).json()
 
     assert body["goes_below_zero"] is True
-    assert body["lowest"] == {"day": "2026-12-01", "balance": "-300.0000"}
+    assert body["lowest"] == {"day": "2026-12-01", "balance": "-300.00"}
 
 
 async def test_the_total_adds_up_every_account(client, session):

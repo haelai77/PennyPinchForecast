@@ -65,7 +65,7 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
     forecast = methods.baseline(txns, balances[as_of], as_of, days)
 
     points = [
-        ForecastDay(day=as_of + timedelta(days=h), balance=balance)
+        ForecastDay(day=as_of + timedelta(days=h), balance=_pence(balance))
         for h, balance in enumerate(forecast.balances, start=1)
     ]
     end = as_of + timedelta(days=days)
@@ -79,9 +79,14 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
         currency=currency,
         as_of=as_of,
         starting_balance=balances[as_of],
-        everyday_per_day=forecast.everyday_per_day,
+        everyday_per_day=_pence(forecast.everyday_per_day),
         days=points,
         scheduled=sorted(scheduled, key=lambda s: s.day),
         lowest=lowest,
         goes_below_zero=lowest.balance < Decimal(0),
     )
+
+
+def _pence(amount: Decimal) -> Decimal:
+    """Round to whole pence for display; the forecast itself keeps full precision."""
+    return amount.quantize(Decimal("0.01"))
