@@ -9,7 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Connection, Provider
+from app.models import Connection
 
 
 async def upsert_connection(
@@ -70,13 +70,11 @@ async def list_connections(session: AsyncSession, provider: str) -> list[Connect
     return list((await session.scalars(query)).all())
 
 
-async def get_or_create_import_connection(
-    session: AsyncSession, bank_id: str, bank_name: str
+async def get_or_create_tokenless_connection(
+    session: AsyncSession, provider: str, bank_id: str, bank_name: str
 ) -> int:
-    """The id of the statement-import connection for a bank, created on first use."""
-    stmt = insert(Connection).values(
-        provider=Provider.STATEMENT_IMPORT, bank_id=bank_id, bank_name=bank_name
-    )
+    """The id of a connection that needs no bank tokens (statement imports, Trading 212)."""
+    stmt = insert(Connection).values(provider=provider, bank_id=bank_id, bank_name=bank_name)
     stmt = stmt.on_conflict_do_update(
         index_elements=[Connection.provider, Connection.bank_id],
         set_={"bank_name": stmt.excluded.bank_name},

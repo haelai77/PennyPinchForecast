@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr("")
     # Fernet key used to encrypt bank tokens before they are stored.
     token_encryption_key: SecretStr = SecretStr("")
+    # Trading 212 API key and secret (read-only permissions). Empty: Trading 212 isn't synced.
+    trading212_api_key: str = ""
+    trading212_api_secret: SecretStr = SecretStr("")
+    trading212_base_url: str = "https://live.trading212.com"
 
 
 @lru_cache
