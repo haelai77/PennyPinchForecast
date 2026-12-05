@@ -38,3 +38,6 @@ dist/
 __pycache__/
 .DS_Store
 Thumbs.db
+
+# Forecast backtest output: built from real bank data, never committed
+reports/
