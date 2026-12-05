@@ -4,7 +4,7 @@ Pending transactions may get a new ID when they are booked, so keeping old pendi
 count the same spending twice. Functions take plain values and don't commit.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -147,5 +147,20 @@ async def spending_by_category(
         )
         .group_by(Transaction.currency, category)
         .order_by(Transaction.currency, total)  # most negative = biggest spend first
+    )
+    return list(rows)
+
+
+async def booked_for_accounts(session: AsyncSession, account_ids: Collection[int]) -> list[Row]:
+    """Booked transactions of these accounts: (account_id, booked_at, amount, description,
+    category). The forecast's input."""
+    rows = await session.execute(
+        select(
+            Transaction.account_id,
+            Transaction.booked_at,
+            Transaction.amount,
+            Transaction.description,
+            Transaction.category,
+        ).where(Transaction.is_pending.is_(False), Transaction.account_id.in_(account_ids))
     )
     return list(rows)
