@@ -14,13 +14,11 @@
 </head>
 <body>
   <h1>Upload a Chase statement</h1>
-  <p>In the Chase app, export a statement (PDF, or CSV for a custom date range), then pick it here.
+  <p>In the Chase app, download a statement PDF (monthly or a custom date range), then pick it here.
      Uploading an overlapping statement again is safe: duplicates are merged.</p>
   <form id="upload">
-    <label for="file">Statement (PDF or CSV)</label>
-    <input id="file" name="file" type="file" accept=".pdf,.csv" required>
-    <label for="account_name">Account name in the Chase app (needed for CSV)</label>
-    <input id="account_name" name="account_name" placeholder="e.g. Gold Mines">
+    <label for="file">Statement PDF</label>
+    <input id="file" name="file" type="file" accept=".pdf" required>
     <button type="submit">Import</button>
   </form>
   <div id="result" role="status"></div>

@@ -11,7 +11,7 @@ class StatementTransaction:
     description: str  # e.g. "Sainsbury's" or "To Countrywide residential letting LTD - 29027"
     kind: str  # Chase's label: "Purchase", "Payment", "Direct Debit", …
     amount: Decimal
-    balance: Decimal | None  # running balance after this transaction, when the file has it
+    balance: Decimal  # running balance after this transaction
 
 
 @dataclass(frozen=True)

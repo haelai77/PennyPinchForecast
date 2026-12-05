@@ -10,7 +10,7 @@ Routers group related HTTP endpoints and are registered in `app/main.py`.
 | `transactions.py` | `GET /transactions`: newest first; filter by `account_id`, `from`/`to` (inclusive dates) and `include_pending`; `limit` up to 200; keyset paging with an opaque `next_cursor`. |
 | `summary.py` | `GET /summary?month=YYYY-MM`: per currency, balance, money in, money out, net and spending by category (pending included). |
 | `forecast.py` | `GET /forecast?days=30&currency=GBP`: daily predicted total across accounts, the recurring payments behind it, the lowest point and whether it goes below zero. 404 before the first sync. |
-| `imports.py` | `GET /imports`: upload page (`upload_page.html`). `POST /imports/chase`: a Chase PDF or CSV (CSV needs the account's name); 422 explains unreadable files. |
+| `imports.py` | `GET /imports`: upload page (`upload_page.html`). `POST /imports/chase`: a Chase PDF statement; 422 explains unreadable files. |
 | `sync.py` | `POST /sync`: syncs every connected bank and returns one result per bank (`synced`, `reconnect_required`, `unavailable` or `failed`). |
 
 `GET /connections/truelayer/start` redirects the browser to TrueLayer. `GET /connections/truelayer/callback` receives the code and state after bank approval.

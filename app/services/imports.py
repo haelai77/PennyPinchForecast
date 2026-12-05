@@ -44,7 +44,7 @@ async def import_chase_statement(session: AsyncSession, statement: Statement) ->
         session, CHASE_BANK_ID, "Chase"
     )
     account = accounts_repo.AccountValues(
-        # The account's name in the app is the one identifier both PDFs and CSVs have.
+        # The account's name in the app, e.g. "Gold Mines", identifies it across statements.
         provider_account_id=statement.account_name.casefold(),
         kind=AccountKind.ACCOUNT,
         account_type="TRANSACTION",
@@ -74,8 +74,8 @@ def _transaction_values(
 ) -> list[transactions_repo.TransactionValues]:
     """Statement rows as transaction rows, each with an ID built from its contents.
 
-    The running balance keeps two identical £3 coffees on the same day apart. Files without a
-    balance column fall back to counting repeats of the same (day, amount, description).
+    The running balance keeps two identical £3 coffees on the same day apart; repeats of the same
+    contents are also counted, just in case.
     """
     seen: Counter[tuple] = Counter()
     values = []

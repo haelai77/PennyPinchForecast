@@ -1,19 +1,19 @@
 """Statement uploads: a small page to pick a file, and the endpoint that imports it.
 
 Chase UK isn't available through TrueLayer for reading data, so its transactions arrive as PDF
-or CSV statements exported from the Chase app.
+statements exported from the Chase app.
 """
 
 from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
-from app.integrations.chase import StatementParseError, parse_csv, parse_pdf
+from app.integrations.chase import StatementParseError, parse_pdf
 from app.schemas.imports import ImportOut
 from app.services.imports import import_chase_statement
 
@@ -31,21 +31,14 @@ async def upload_page() -> str:
 
 @router.post("/imports/chase")
 async def import_chase(
-    file: UploadFile,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    account_name: Annotated[str | None, Form(max_length=100)] = None,
+    file: UploadFile, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> ImportOut:
-    """Import a Chase PDF or CSV statement. CSVs need `account_name` (the account's app name)."""
+    """Import a Chase PDF statement."""
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Statements must be under 10 MB.")
     try:
-        if data.startswith(b"%PDF"):
-            statement = parse_pdf(data)
-        elif account_name:
-            statement = parse_csv(data, account_name.strip())
-        else:
-            raise HTTPException(422, "For a CSV, give the account's name as it appears in the app.")
+        statement = parse_pdf(data)
     except StatementParseError as exc:
         raise HTTPException(422, str(exc)) from exc
     return ImportOut(**asdict(await import_chase_statement(session, statement)))
