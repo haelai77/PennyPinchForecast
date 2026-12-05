@@ -1,4 +1,4 @@
-"""A made-up Chase statement in the real layout, as text, PDF bytes and CSV bytes.
+"""A made-up Chase statement in the real layout, as text and as PDF bytes.
 
 No real data: payees and amounts are invented. The running balance adds up, like a real one.
 """
@@ -21,12 +21,6 @@ STATEMENT_LINES = [
     "Payment",
     "31 Oct 2026 Closing balance £2,587.00",
 ]
-
-CSV_WITH_AMOUNT = b"""Date,Transaction details,Type,Amount,Balance
-02/10/2026,To Example Lettings LTD - 123,Payment,-900.00,93.00
-01/10/2026,Corner Shop,Purchase,-3.50,993.00
-01/10/2026,Corner Shop,Purchase,-3.50,996.50
-"""
 
 
 def text_pdf(lines: list[str]) -> bytes:

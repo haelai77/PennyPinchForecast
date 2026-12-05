@@ -4,17 +4,16 @@ import pytest
 from sqlalchemy import func, select
 
 from app.models import BalanceSnapshot, Connection, Transaction
-from tests.fake_statements import CSV_WITH_AMOUNT, STATEMENT_LINES, text_pdf
+from tests.fake_statements import STATEMENT_LINES, text_pdf
 
 pytestmark = pytest.mark.anyio
 
 PDF = text_pdf(STATEMENT_LINES)
 
 
-async def upload(client, data: bytes, filename: str, account_name: str | None = None):
+async def upload(client, data: bytes, filename: str = "statement.pdf"):
     """POST a statement file to /imports/chase."""
-    form = {"account_name": account_name} if account_name else {}
-    return await client.post("/imports/chase", files={"file": (filename, data)}, data=form)
+    return await client.post("/imports/chase", files={"file": (filename, data)})
 
 
 async def count(session, model) -> int:
@@ -23,7 +22,7 @@ async def count(session, model) -> int:
 
 
 async def test_a_pdf_statement_is_imported_with_its_closing_balance(client, session):
-    response = await upload(client, PDF, "statement.pdf")
+    response = await upload(client, PDF)
 
     assert response.status_code == 200
     body = response.json()
@@ -38,16 +37,16 @@ async def test_a_pdf_statement_is_imported_with_its_closing_balance(client, sess
 
 
 async def test_uploading_overlapping_statements_does_not_duplicate(client, session):
-    await upload(client, PDF, "statement.pdf")
-    await upload(client, PDF, "statement.pdf")
-    # The CSV repeats three of the PDF's rows (same day, amount, payee and balance).
-    await upload(client, CSV_WITH_AMOUNT, "export.csv", account_name="Test Pot")
+    await upload(client, PDF)
+    # A custom-range statement repeating the first three rows (same day, payee and balance).
+    overlap = text_pdf(STATEMENT_LINES[:11] + ["02 Oct 2026 Closing balance £93.00"])
+    assert (await upload(client, overlap)).json()["transactions"] == 3
 
     assert await count(session, Transaction) == 5
 
 
 async def test_imported_accounts_are_skipped_by_bank_sync(client, session):
-    await upload(client, PDF, "statement.pdf")
+    await upload(client, PDF)
 
     response = await client.post("/sync")
 
@@ -56,16 +55,12 @@ async def test_imported_accounts_are_skipped_by_bank_sync(client, session):
 
 
 @pytest.mark.parametrize(
-    ("data", "filename", "account_name", "message"),
-    [
-        (CSV_WITH_AMOUNT, "export.csv", None, "account's name"),
-        (b"%PDF-1.4 broken", "broken.pdf", None, "readable PDF"),
-        (b"When,What\n1,2\n", "other.csv", "Test Pot", "Columns in the file"),
-    ],
-    ids=["csv-without-account-name", "broken-pdf", "unknown-csv"],
+    ("data", "message"),
+    [(b"%PDF-1.4 broken", "readable PDF"), (b"Date,Amount\n1,2\n", "readable PDF")],
+    ids=["broken-pdf", "not-a-pdf"],
 )
-async def test_bad_uploads_explain_what_is_wrong(client, data, filename, account_name, message):
-    response = await upload(client, data, filename, account_name)
+async def test_bad_uploads_explain_what_is_wrong(client, data, message):
+    response = await upload(client, data)
 
     assert response.status_code == 422
     assert message in response.json()["detail"]
