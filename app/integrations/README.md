@@ -9,6 +9,7 @@ Code for calling external services from the backend. Nothing here touches the da
 | `truelayer/http.py` | `request_json()`: the one place requests are sent. Maps failures to TrueLayer errors (keeping the HTTP status) and validates the JSON body into a pydantic model. |
 | `truelayer/schemas.py` | Pydantic models for the TrueLayer responses the app reads, including `DataResults[T]`, the Data API's `results` envelope. `TrueLayerTransaction.raw` keeps each item exactly as sent. |
 | `truelayer/errors.py` | `TrueLayerUnavailable` (unreachable or 5xx: retry later), `TrueLayerRejected` (4xx, with the OAuth error code), `TrueLayerBadResponse` (unexpected shape). Callers never see raw `httpx` or pydantic errors. |
+| `chase/` | Chase UK statements (not available through TrueLayer for data): `parse_pdf()` reads the app's PDF statements and checks every row against the running balance; `parse_csv()` reads custom-statement CSV exports, matching columns by name (the exact Chase CSV layout is still to be confirmed). |
 | `truelayer/__init__.py` | Re-exports the clients, models and errors, so callers import from `app.integrations.truelayer`. URLs stay in the submodules. |
 
 ## How the clients are wired

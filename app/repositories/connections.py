@@ -9,7 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Connection
+from app.models import Connection, Provider
 
 
 async def upsert_connection(
@@ -64,8 +64,24 @@ async def get_connection_for_update(session: AsyncSession, connection_id: int) -
     )
 
 
-async def list_connections(session: AsyncSession) -> list[Connection]:
-    return list((await session.scalars(select(Connection).order_by(Connection.id))).all())
+async def list_connections(session: AsyncSession, provider: str) -> list[Connection]:
+    """Every connection through `provider`, oldest first."""
+    query = select(Connection).where(Connection.provider == provider).order_by(Connection.id)
+    return list((await session.scalars(query)).all())
+
+
+async def get_or_create_import_connection(
+    session: AsyncSession, bank_id: str, bank_name: str
+) -> int:
+    """The id of the statement-import connection for a bank, created on first use."""
+    stmt = insert(Connection).values(
+        provider=Provider.STATEMENT_IMPORT, bank_id=bank_id, bank_name=bank_name
+    )
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[Connection.provider, Connection.bank_id],
+        set_={"bank_name": stmt.excluded.bank_name},
+    ).returning(Connection.id)
+    return (await session.execute(stmt)).scalar_one()
 
 
 async def mark_synced(session: AsyncSession, connection_id: int, synced_at: datetime) -> None:

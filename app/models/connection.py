@@ -26,10 +26,10 @@ class Connection(TimestampMixin, Base):
     provider: Mapped[str] = mapped_column(String(32))  # a Provider value
     bank_id: Mapped[str] = mapped_column(String(64))  # aggregator's bank ID, e.g. "ob-first-direct"
     bank_name: Mapped[str | None] = mapped_column(String(255))
-    # Fernet-encrypted; see app/core/crypto.py.
-    access_token: Mapped[str] = mapped_column(Text)
+    # Fernet-encrypted; see app/core/crypto.py. None for statement-import connections.
+    access_token: Mapped[str | None] = mapped_column(Text)
     refresh_token: Mapped[str | None] = mapped_column(Text)
-    access_token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    access_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     consent_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
