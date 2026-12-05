@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload a Chase statement</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 1rem; }
+    label { display: block; margin: 1rem 0 0.25rem; font-weight: 600; }
+    input, button { font: inherit; width: 100%; box-sizing: border-box; padding: 0.6rem; }
+    button { margin-top: 1.25rem; cursor: pointer; }
+    #result { margin-top: 1.25rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Upload a Chase statement</h1>
+  <p>In the Chase app, export a statement (PDF, or CSV for a custom date range), then pick it here.
+     Uploading an overlapping statement again is safe: duplicates are merged.</p>
+  <form id="upload">
+    <label for="file">Statement (PDF or CSV)</label>
+    <input id="file" name="file" type="file" accept=".pdf,.csv" required>
+    <label for="account_name">Account name in the Chase app (needed for CSV)</label>
+    <input id="account_name" name="account_name" placeholder="e.g. Gold Mines">
+    <button type="submit">Import</button>
+  </form>
+  <div id="result" role="status"></div>
+  <script>
+    document.getElementById("upload").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const result = document.getElementById("result");
+      result.textContent = "Importing…";
+      const response = await fetch("/imports/chase", { method: "POST", body: new FormData(event.target) });
+      const body = await response.json();
+      result.textContent = response.ok
+        ? `Imported ${body.transactions} transactions into "${body.account_name}" (${body.period_start} to ${body.period_end}).`
+        : `Couldn't import: ${body.detail}`;
+    });
+  </script>
+</body>
+</html>
