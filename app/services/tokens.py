@@ -58,7 +58,7 @@ async def get_valid_access_token(
     not in TrueLayerDataClient, because it needs that lock.
     """
     if connection.access_token is None or connection.access_token_expires_at is None:
-        raise ReconnectRequired("This connection has no bank tokens (it's a statement import).")
+        raise ReconnectRequired("This connection has no bank tokens to refresh.")
     now = now or datetime.now(UTC)
     if _is_fresh(connection.access_token_expires_at, now):
         return decrypt(connection.access_token)

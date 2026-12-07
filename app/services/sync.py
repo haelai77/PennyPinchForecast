@@ -89,7 +89,7 @@ async def sync_all(
     now: datetime | None = None,
 ) -> list[SyncResult]:
     """Sync every connected bank. One bank failing doesn't stop the others."""
-    # Statement-import connections (Chase UK) have no tokens: they're updated by uploads.
+    # Only open-banking connections: Trading 212 has its own sync (services/trading212.py).
     connections = await connections_repo.list_connections(session, Provider.TRUELAYER)
     ids = [(c.id, c.bank_name or c.bank_id) for c in connections]
     await session.commit()  # end the read transaction before calling TrueLayer

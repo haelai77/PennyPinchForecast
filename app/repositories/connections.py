@@ -73,7 +73,7 @@ async def list_connections(session: AsyncSession, provider: str) -> list[Connect
 async def get_or_create_tokenless_connection(
     session: AsyncSession, provider: str, bank_id: str, bank_name: str
 ) -> int:
-    """The id of a connection that needs no bank tokens (statement imports, Trading 212)."""
+    """The id of a connection that needs no bank tokens (e.g. Trading 212)."""
     stmt = insert(Connection).values(provider=provider, bank_id=bank_id, bank_name=bank_name)
     stmt = stmt.on_conflict_do_update(
         index_elements=[Connection.provider, Connection.bank_id],
