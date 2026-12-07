@@ -13,7 +13,7 @@ Routers group related HTTP endpoints and are registered in `app/main.py`.
 | `imports.py` | `GET /imports`: upload page (`upload_page.html`). `POST /imports/chase`: a Chase PDF statement; 422 explains unreadable files. |
 | `sync.py` | `POST /sync`: syncs every connected bank, then Trading 212 if an API key is set, and returns one result each (`synced`, `reconnect_required`, `unavailable` or `failed`). |
 
-`GET /connections/truelayer/start` redirects the browser to TrueLayer; `?bank=ob-chase` skips the picker and opens one bank directly (Chase UK works this way but isn't listed in the picker). `GET /connections/truelayer/callback` receives the code and state after bank approval.
+`GET /connections/truelayer/start?bank=ob-first-direct` (or `ob-chase`) opens that bank's TrueLayer consent page directly; only these two banks are supported. Chase isn't listed in TrueLayer's picker and approves only in its mobile app, so start Chase on a phone. `GET /connections/truelayer/callback` receives the code and state after bank approval.
 
 The start endpoint redirects users to truelayer with a random state value in the url as a query parameter and stored as a cookie in the browser i.e. in the backend:
 
