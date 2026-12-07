@@ -7,7 +7,7 @@ from secrets import compare_digest, token_urlsafe
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,15 +35,20 @@ STATE_COOKIE_PATH = "/connections/truelayer"  # sent to /start and /callback onl
 async def start_connection(
     auth: Annotated[TrueLayerAuthClient, Depends(get_truelayer_auth)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    bank: Annotated[str | None, Query(pattern=r"^[a-z0-9-]{1,64}$")] = None,
 ) -> RedirectResponse:
-    """Send the user to TrueLayer to pick a bank. They have ten minutes to finish."""
+    """Send the user to TrueLayer to pick a bank. They have ten minutes to finish.
+
+    `?bank=ob-chase` skips the picker and opens that bank directly: Chase UK isn't listed in the
+    picker but does work.
+    """
     _require_credentials(auth)
 
     state = token_urlsafe(32)  # 32 random bytes, checks against substitution attacks
     await oauth_attempts_repo.create_oauth_attempt(session, state)
     await session.commit()
 
-    response = RedirectResponse(url=auth.authorize_url(state), status_code=302)
+    response = RedirectResponse(url=auth.authorize_url(state, bank), status_code=302)
     # The callback compares this cookie with the state TrueLayer returns, then clears it.
     response.set_cookie(
         key=STATE_COOKIE,

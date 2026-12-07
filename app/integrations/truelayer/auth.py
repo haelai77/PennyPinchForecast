@@ -35,18 +35,24 @@ class TrueLayerAuthClient:
     def has_client_secret(self) -> bool:
         return bool(self._client_secret.strip())
 
-    def authorize_url(self, state: str) -> str:
-        """The TrueLayer page where the user picks a bank and approves access."""
-        query = urlencode(
-            {
-                "response_type": "code",
-                "client_id": self.client_id,
-                "redirect_uri": self.redirect_uri,
-                "scope": SCOPES,
-                "state": state,
-            }
-        )
-        return f"{AUTH_URL}?{query}"
+    def authorize_url(self, state: str, provider_id: str | None = None) -> str:
+        """The TrueLayer page where the user picks a bank and approves access.
+
+        With `provider_id` (e.g. "ob-chase") the bank picker is skipped and that bank's consent
+        page opens directly. Some banks, Chase UK among them, work this way but aren't listed in
+        the picker.
+        """
+        params = {
+            "response_type": "code",
+            "client_id": self.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": SCOPES,
+            "state": state,
+        }
+        if provider_id:
+            # TrueLayer requires a provider group that includes the chosen bank.
+            params |= {"providers": "uk-ob-all", "provider_id": provider_id}
+        return f"{AUTH_URL}?{urlencode(params)}"
 
     async def exchange_code(self, code: str) -> TrueLayerTokens:
         """Exchange a one-time authorisation code for tokens."""

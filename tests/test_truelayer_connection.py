@@ -107,6 +107,18 @@ async def test_start_redirects_to_truelayer_with_required_parameters(client):
     assert len(query["state"]) >= 43  # 32 random bytes, URL-safe base64
 
 
+async def test_start_can_open_one_bank_directly(client):
+    """Chase UK works but isn't in TrueLayer's picker, so it's opened by its provider id."""
+    response = await client.get(START, params={"bank": "ob-chase"})
+
+    query = parse_qs(urlparse(response.headers["location"]).query)
+    assert (query["provider_id"], query["providers"]) == (["ob-chase"], ["uk-ob-all"])
+
+
+async def test_start_rejects_a_malformed_bank_id(client):
+    assert (await client.get(START, params={"bank": "ob chase&x=1"})).status_code == 422
+
+
 async def test_start_sets_a_locked_down_state_cookie(client):
     response = await client.get(START)
 
