@@ -23,7 +23,7 @@ The browser navigates through TrueLayer and the bank. FastAPI receives the callb
 The frontend navigates the browser to:
 
 ```text
-GET http://localhost:8000/connections/truelayer/start
+GET http://localhost:8000/connections/truelayer/start?bank=ob-first-direct   (or ?bank=ob-chase)
 ```
 
 Use a normal link or browser navigation, rather than fetching this endpoint as JSON. Bank selection is a browser journey.

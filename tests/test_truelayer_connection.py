@@ -21,7 +21,8 @@ from app.repositories.oauth_attempts import create_oauth_attempt
 
 pytestmark = pytest.mark.anyio
 
-START = "/connections/truelayer/start"
+START_PATH = "/connections/truelayer/start"
+START = f"{START_PATH}?bank=ob-first-direct"
 CALLBACK = "/connections/truelayer/callback"
 COOKIE = "truelayer_oauth_state"
 
@@ -107,16 +108,18 @@ async def test_start_redirects_to_truelayer_with_required_parameters(client):
     assert len(query["state"]) >= 43  # 32 random bytes, URL-safe base64
 
 
-async def test_start_can_open_one_bank_directly(client):
-    """Chase UK works but isn't in TrueLayer's picker, so it's opened by its provider id."""
-    response = await client.get(START, params={"bank": "ob-chase"})
+@pytest.mark.parametrize("bank", ["ob-first-direct", "ob-chase"])
+async def test_start_opens_the_chosen_bank_directly(client, bank):
+    """The picker is skipped: Chase works but isn't listed in it."""
+    response = await client.get(START_PATH, params={"bank": bank})
 
     query = parse_qs(urlparse(response.headers["location"]).query)
-    assert (query["provider_id"], query["providers"]) == (["ob-chase"], ["uk-ob-all"])
+    assert (query["provider_id"], query["providers"]) == ([bank], ["uk-ob-all"])
 
 
-async def test_start_rejects_a_malformed_bank_id(client):
-    assert (await client.get(START, params={"bank": "ob chase&x=1"})).status_code == 422
+@pytest.mark.parametrize("params", [{}, {"bank": "ob-monzo"}], ids=["no-bank", "unsupported-bank"])
+async def test_start_only_offers_supported_banks(client, params):
+    assert (await client.get(START_PATH, params=params)).status_code == 422
 
 
 async def test_start_sets_a_locked_down_state_cookie(client):

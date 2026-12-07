@@ -3,11 +3,12 @@
 The router handles HTTP only (state cookie, responses); the work happens in services.
 """
 
+from enum import StrEnum
 from secrets import compare_digest, token_urlsafe
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,17 +31,22 @@ STATE_COOKIE = "truelayer_oauth_state"
 STATE_COOKIE_PATH = "/connections/truelayer"  # sent to /start and /callback only
 
 
-# Starts the interaction with TrueLayer to obtain the user's bank connection.
+class SupportedBank(StrEnum):
+    """The banks this app connects to, by TrueLayer provider ID."""
+
+    FIRST_DIRECT = "ob-first-direct"
+    CHASE = "ob-chase"  # works, but isn't listed in TrueLayer's bank picker
+
+
 @router.get("/truelayer/start")
 async def start_connection(
     auth: Annotated[TrueLayerAuthClient, Depends(get_truelayer_auth)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    bank: Annotated[str | None, Query(pattern=r"^[a-z0-9-]{1,64}$")] = None,
+    bank: SupportedBank,
 ) -> RedirectResponse:
-    """Send the user to TrueLayer to pick a bank. They have ten minutes to finish.
+    """Send the user to the chosen bank's TrueLayer consent page. They have ten minutes to finish.
 
-    `?bank=ob-chase` skips the picker and opens that bank directly: Chase UK isn't listed in the
-    picker but does work.
+    The bank picker is skipped. Chase only approves in its mobile app, so start Chase on a phone.
     """
     _require_credentials(auth)
 
