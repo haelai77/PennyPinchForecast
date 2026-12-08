@@ -4,7 +4,7 @@
 
 ## Product goal
 
-One private dashboard that answers: **what did I spend, what cash is available, and what could the next few weeks look like?** Runs from the owner's laptop when awake, with an eventual separate hostname under the existing domain.
+One private dashboard that answers: **what did I spend, what cash is available, and what could the next few weeks look like?** Hosted on free cloud services under a separate hostname on the existing domain.
 
 **Bank-data budget: ongoing £0.** Provider selection must satisfy both cost and actual Chase UK/first direct coverage. Free sandbox access or a short live trial does not satisfy this requirement. See the [free-provider comparison](../research/05-free-provider-comparison.md).
 
@@ -12,14 +12,14 @@ One private dashboard that answers: **what did I spend, what cash is available, 
 
 | Component | Initial direction | Reason |
 | --- | --- | --- |
-| App/backend | ASP.NET Core, with a simple server-rendered UI | One process and origin; practical in Rider. A proposal, not an inferred language preference. |
-| Storage | SQLite, backend access only | Small local deployment; preserve an explicit backup/restore path |
+| App/backend | FastAPI (Python) | Chosen and implemented; the frontend is a page on the GitHub Pages portfolio |
+| Storage | PostgreSQL: local container for development, Neon in production | Backend access only; nightly encrypted dumps provide backup/restore |
 | Ingestion | Source adapters into a shared transaction model | Bank APIs and imports can coexist |
 | Forecasting | Scheduled cash-flow rules inside the app | No separate ML service or heavy background jobs initially |
 | Remote access | Named tunnel plus owner authentication | Fits a stable subdomain without inbound ports |
 | AI | Disabled initially | Core value survives without model access or cloud data sharing |
 
-Confirm the stack before implementation; no packages, versions or scaffolding have been selected or installed.
+The stack is now chosen. Hosting moved from the laptop to an Oracle VM with Neon; see the [deployment architecture](03-deployment-architecture.md).
 
 ## Milestones and acceptance criteria
 
