@@ -333,6 +333,29 @@ async def test_reconnecting_imports_full_history_and_clears_the_gap(
     assert (await sync(conn_id, now=later + timedelta(days=1))).status == SyncStatus.SYNCED
 
 
+@respx.mock
+async def test_a_bank_that_stops_listing_accounts_still_syncs_known_ones(sync, session_maker):
+    """Chase lists accounts only shortly after a login, but keeps serving their transactions."""
+    routes = mock_bank(booked=[tx("b1", "-1")])
+    conn_id = await make_connection(session_maker, expires_at=NOW + timedelta(days=365))
+    await sync(conn_id)
+    routes["accounts"].mock(return_value=httpx.Response(403, json={"error": "sca_exceeded"}))
+    routes["booked"].mock(return_value=results(tx("b1", "-1"), tx("b2", "-2", day=28)))
+
+    result = await sync(conn_id, now=NOW + timedelta(days=1))
+
+    assert (result.status, result.accounts, result.transactions) == (SyncStatus.SYNCED, 1, 2)
+
+
+@respx.mock
+async def test_with_no_known_accounts_a_locked_account_list_means_reconnect(sync, session_maker):
+    mock_bank()["accounts"].mock(return_value=httpx.Response(403, json={"error": "sca_exceeded"}))
+    conn_id = await make_connection(session_maker)
+
+    with pytest.raises(ReconnectRequired):
+        await sync(conn_id)
+
+
 # --- tokens and failures ------------------------------------------------------------------
 
 

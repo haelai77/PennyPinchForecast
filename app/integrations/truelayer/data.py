@@ -85,5 +85,15 @@ class TrueLayerDataClient:
             action=action,
             headers=self._headers,
             params=params,
+            read_error=_error_code,
         )
         return body.results
+
+
+def _error_code(response: httpx.Response) -> str | None:
+    """TrueLayer's error code from a failed response, e.g. "sca_exceeded"."""
+    try:
+        error = response.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+    return error if isinstance(error, str) else None

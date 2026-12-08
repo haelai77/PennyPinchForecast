@@ -100,3 +100,9 @@ async def find_account(session: AsyncSession, provider: str) -> int | None:
         .order_by(Account.id)
         .limit(1)
     )
+
+
+async def known_accounts(session: AsyncSession, connection_id: int) -> list[Account]:
+    """The accounts already stored for a connection."""
+    query = select(Account).where(Account.connection_id == connection_id).order_by(Account.id)
+    return list((await session.scalars(query)).all())

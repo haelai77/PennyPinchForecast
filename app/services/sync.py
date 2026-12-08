@@ -30,11 +30,12 @@ from app.integrations.truelayer import (
     TrueLayerBalance,
     TrueLayerDataClient,
     TrueLayerError,
+    TrueLayerProvider,
     TrueLayerRejected,
     TrueLayerTransaction,
     TrueLayerUnavailable,
 )
-from app.models import AccountKind, Connection, Provider
+from app.models import Account, AccountKind, Connection, Provider
 from app.repositories import accounts as accounts_repo
 from app.repositories import balance_snapshots as balances_repo
 from app.repositories import connections as connections_repo
@@ -49,6 +50,8 @@ FULL_HISTORY = timedelta(days=6 * 365)
 OVERLAP = timedelta(days=7)
 # The Data API answers these when the token or consent is no longer valid.
 RECONNECT_STATUSES = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
+# The bank wants a fresh login for this resource (Chase's account list after a few minutes).
+SCA_EXCEEDED = "sca_exceeded"
 
 
 class SyncStatus(StrEnum):
@@ -158,13 +161,17 @@ async def sync_connection(
     if not full_history:
         _require_no_gap(bank, connection.last_synced_at or connection.created_at, now)
     newest = await accounts_repo.latest_booked_at(session, connection_id)
+    known = [
+        _as_truelayer_account(a, connection)
+        for a in await accounts_repo.known_accounts(session, connection_id)
+    ]
     await session.commit()  # no transaction stays open during the network calls below
 
     # Before any write to the connection row: a refresh needs that row's lock.
     token = await get_valid_access_token(connection, auth, sessionmaker=sessionmaker, now=now)
     try:
         since = now - FULL_HISTORY if full_history else None
-        fetched = await _fetch(TrueLayerDataClient(http, token), newest, now, since)
+        fetched = await _fetch(TrueLayerDataClient(http, token), newest, now, since, known)
     except TrueLayerRejected as exc:
         if exc.status_code in RECONNECT_STATUSES:
             raise ReconnectRequired(f"TrueLayer no longer gives access to {bank}.") from exc
@@ -180,9 +187,19 @@ async def _fetch(
     newest: dict[str, datetime],
     now: datetime,
     full_history_since: datetime | None,
+    known: list[TrueLayerAccount],
 ) -> list[_FetchedAccount]:
+    """Everything TrueLayer has for each account, before anything is written."""
+    try:
+        accounts = await data.accounts()
+    except TrueLayerRejected as exc:
+        # Chase only lists accounts (they include account numbers) shortly after a login, but
+        # keeps serving balances and transactions: carry on with the accounts already known.
+        if exc.error != SCA_EXCEEDED or not known:
+            raise
+        accounts = known
     fetched = []
-    for account in await data.accounts():
+    for account in accounts:
         since = full_history_since or _history_start(newest.get(account.account_id), now)
         fetched.append(
             _FetchedAccount(
@@ -193,6 +210,19 @@ async def _fetch(
             )
         )
     return fetched
+
+
+def _as_truelayer_account(account: Account, connection: Connection) -> TrueLayerAccount:
+    """A stored account in the shape TrueLayer's account list returns."""
+    return TrueLayerAccount(
+        account_id=account.provider_account_id,
+        account_type=account.account_type,
+        display_name=account.display_name,
+        currency=account.currency,
+        provider=TrueLayerProvider(
+            provider_id=connection.bank_id, display_name=account.provider_name
+        ),
+    )
 
 
 def _require_no_gap(bank: str, covered_until: datetime, now: datetime) -> None:
