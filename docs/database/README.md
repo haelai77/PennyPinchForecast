@@ -68,16 +68,17 @@ Defined in `app/models/` (one module per table); created by the migrations in `a
 ```mermaid
 erDiagram
   connections ||--o{ accounts : has
-  accounts ||--o{ balance_snapshots : has
   accounts ||--o{ transactions : has
+  accounts ||--o{ balance_snapshots : has
+  accounts ||--o{ portfolio_values : "has (investments)"
   connections {
     bigint id PK
-    varchar provider UK "with bank_id"
-    varchar bank_id UK "e.g. ob-first-direct"
+    varchar provider UK "truelayer or trading212"
+    varchar bank_id UK "ob-first-direct, ob-chase, trading212-ID"
     varchar bank_name "nullable"
-    text access_token "Fernet-encrypted"
+    text access_token "Fernet-encrypted, null for trading212"
     text refresh_token "encrypted, nullable"
-    timestamptz access_token_expires_at
+    timestamptz access_token_expires_at "null for trading212"
     timestamptz consent_expires_at "nullable"
     timestamptz last_synced_at "nullable"
   }
@@ -85,16 +86,9 @@ erDiagram
     bigint id PK
     bigint connection_id FK
     varchar provider_account_id UK "unique per connection"
-    varchar kind "account or card"
+    varchar kind "account, card or investment"
     varchar display_name
     varchar currency
-  }
-  balance_snapshots {
-    bigint id PK
-    bigint account_id FK "UK with as_of"
-    numeric current "19,4"
-    numeric available "19,4, nullable"
-    timestamptz as_of "UK with account_id"
   }
   transactions {
     bigint id PK
@@ -106,13 +100,27 @@ erDiagram
     boolean is_pending
     jsonb raw "original provider payload"
   }
+  balance_snapshots {
+    bigint id PK
+    bigint account_id FK "UK with as_of"
+    numeric current "19,4, total value for investments"
+    numeric available "19,4, free cash, nullable"
+    timestamptz as_of "UK with account_id"
+  }
+  portfolio_values {
+    bigint id PK
+    bigint account_id FK "UK with day"
+    date day "UK with account_id"
+    numeric value "19,4, cash plus holdings that day"
+    numeric cash "19,4"
+  }
   oauth_attempts {
     varchar state_hash PK "SHA-256 of OAuth state"
     timestamptz expires_at
   }
 ```
 
-Some columns are omitted for readability (timestamps, currency on child tables, descriptive fields). Deleting a connection cascades to its accounts, balances and transactions. `connections` has one row per bank (`provider` + `bank_id` is unique), so reconnecting a bank updates its row. Reconnecting with a second login at the same bank replaces the first (one login per bank). `balance_snapshots` has one row per account and `as_of`, so syncing before the bank updates its balance adds nothing. `oauth_attempts` is standalone: each row is a pending bank authorisation, deleted when the callback uses it.
+Some columns are omitted for readability (timestamps, currency on child tables, descriptive fields). Deleting a connection cascades to its accounts, balances and transactions. `connections` has one row per bank (`provider` + `bank_id` is unique), so reconnecting a bank updates its row. Reconnecting with a second login at the same bank replaces the first (one login per bank). `portfolio_values` is derived: `POST /portfolio/rebuild` replaces an investment account's rows with one rebuilt value per day. `balance_snapshots` has one row per account and `as_of`, so syncing before the bank updates its balance adds nothing. `oauth_attempts` is standalone: each row is a pending bank authorisation, deleted when the callback uses it.
 
 ## Schema migrations
 
