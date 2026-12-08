@@ -1,9 +1,11 @@
 """GET /forecast: the baseline on the total across accounts, with the payments behind it."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import func, select, update
 
+from app.models import Account, Connection
 from tests.seed import add_account, add_balance, add_transactions
 
 pytestmark = pytest.mark.anyio
@@ -65,6 +67,20 @@ async def test_the_total_adds_up_every_account(client, session):
     body = (await client.get("/forecast")).json()
 
     assert body["starting_balance"] == "6000.0000"
+
+
+async def test_the_forecast_is_reused_until_the_next_sync(client, session):
+    await seed_rent_and_salary(session, "1000")
+    first = (await client.get("/forecast")).json()
+    # A new balance appears without a sync bumping the version: the stored forecast is served.
+    account_id = await session.scalar(select(Account.id))
+    await add_balance(session, account_id, "400", AS_OF + timedelta(hours=1))
+    assert (await client.get("/forecast")).json() == first
+
+    await session.execute(update(Connection).values(updated_at=func.now()))  # what a sync does
+    await session.commit()
+
+    assert (await client.get("/forecast")).json()["starting_balance"] == "400.0000"
 
 
 @pytest.mark.parametrize(

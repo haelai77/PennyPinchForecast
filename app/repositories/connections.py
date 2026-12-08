@@ -88,3 +88,9 @@ async def mark_synced(session: AsyncSession, connection_id: int, synced_at: date
         .where(Connection.id == connection_id)
         .values(last_synced_at=synced_at, updated_at=func.now())
     )
+
+
+async def latest_change(session: AsyncSession) -> datetime | None:
+    """When any connection last changed. Every sync that writes data updates its connection in
+    the same transaction, so this works as a version number for everything synced."""
+    return await session.scalar(select(func.max(Connection.updated_at)))

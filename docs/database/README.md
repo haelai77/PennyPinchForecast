@@ -118,9 +118,15 @@ erDiagram
     varchar state_hash PK "SHA-256 of OAuth state"
     timestamptz expires_at
   }
+  forecast_cache {
+    varchar currency PK
+    int days PK
+    timestamptz data_version "newest connections.updated_at when computed"
+    jsonb result "the GET /forecast response"
+  }
 ```
 
-Some columns are omitted for readability (timestamps, currency on child tables, descriptive fields). Deleting a connection cascades to its accounts, balances and transactions. `connections` has one row per bank (`provider` + `bank_id` is unique), so reconnecting a bank updates its row. Reconnecting with a second login at the same bank replaces the first (one login per bank). `portfolio_values` is derived: `POST /portfolio/rebuild` replaces an investment account's rows with one rebuilt value per day. `balance_snapshots` has one row per account and `as_of`, so syncing before the bank updates its balance adds nothing. `oauth_attempts` is standalone: each row is a pending bank authorisation, deleted when the callback uses it.
+Some columns are omitted for readability (timestamps, currency on child tables, descriptive fields). Deleting a connection cascades to its accounts, balances and transactions. `connections` has one row per bank (`provider` + `bank_id` is unique), so reconnecting a bank updates its row. Reconnecting with a second login at the same bank replaces the first (one login per bank). `portfolio_values` is derived: `POST /portfolio/rebuild` replaces an investment account's rows with one rebuilt value per day. `balance_snapshots` has one row per account and `as_of`, so syncing before the bank updates its balance adds nothing. `oauth_attempts` is standalone: each row is a pending bank authorisation, deleted when the callback uses it. `forecast_cache` is standalone too: a stored forecast is used only while its `data_version` still equals the newest `connections.updated_at`, which every sync bumps in the same transaction as its data.
 
 ## Schema migrations
 

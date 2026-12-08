@@ -9,9 +9,9 @@ Routers group related HTTP endpoints and are registered in `app/main.py`.
 | `accounts.py` | `GET /accounts`: each account with its bank and newest balance. |
 | `transactions.py` | `GET /transactions`: newest first; filter by `account_id`, `from`/`to` (inclusive dates) and `include_pending`; `limit` up to 200; keyset paging with an opaque `next_cursor`. |
 | `summary.py` | `GET /summary?month=YYYY-MM`: per currency, balance, money in, money out, net and spending by category (pending included). |
-| `forecast.py` | `GET /forecast?days=30&currency=GBP`: daily predicted total across accounts, the recurring payments behind it, the lowest point and whether it goes below zero. 404 before the first sync. |
+| `forecast.py` | `GET /forecast?days=30&currency=GBP`: daily predicted total across accounts, the recurring payments behind it, the lowest point and whether it goes below zero. Cached until the next sync. 404 before the first sync. |
 | `portfolio.py` | `POST /portfolio/rebuild` rebuilds the Trading 212 daily value history (409 before the first sync, 502 if a data source fails); `GET /portfolio/history?from&to` returns it, oldest first. |
-| `sync.py` | `POST /sync`: syncs every connected bank, then Trading 212 if an API key is set, and returns one result each (`synced`, `reconnect_required`, `unavailable` or `failed`). |
+| `sync.py` | `POST /sync`: syncs every connected bank, then Trading 212 if an API key is set, and returns one result each (`synced`, `reconnect_required`, `unavailable` or `failed`). Then refreshes the cached default forecast (a failure there is logged, not returned). |
 
 `GET /connections/truelayer/start?bank=ob-first-direct` (or `ob-chase`) opens that bank's TrueLayer consent page directly; only these two banks are supported. Chase isn't listed in TrueLayer's picker and approves only in its mobile app, so start Chase on a phone. `GET /connections/truelayer/callback` receives the code and state after bank approval.
 

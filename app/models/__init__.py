@@ -8,6 +8,7 @@ from app.models.balance_snapshot import BalanceSnapshot
 from app.models.base import Base
 from app.models.connection import Connection
 from app.models.enums import AccountKind, Provider
+from app.models.forecast_cache import ForecastCache
 from app.models.oauth_attempt import OAuthAttempt
 from app.models.portfolio_value import PortfolioValue
 from app.models.transaction import Transaction
@@ -18,6 +19,7 @@ __all__ = [
     "BalanceSnapshot",
     "Base",
     "Connection",
+    "ForecastCache",
     "OAuthAttempt",
     "PortfolioValue",
     "Provider",
