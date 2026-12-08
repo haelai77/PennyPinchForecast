@@ -63,11 +63,15 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
     as_of = max(balances)
     txns = [t for a in accounts for t in a.txns]
     forecast = methods.baseline(txns, balances[as_of], as_of, days)
+    band = methods.error_band(txns, balances, as_of, days)
 
-    points = [
-        ForecastDay(day=as_of + timedelta(days=h), balance=_pence(balance))
-        for h, balance in enumerate(forecast.balances, start=1)
-    ]
+    points = []
+    for h, balance in enumerate(forecast.balances, start=1):
+        low = high = None
+        if band:
+            low, high = _pence(balance + band[0][h - 1]), _pence(balance + band[1][h - 1])
+        day = as_of + timedelta(days=h)
+        points.append(ForecastDay(day=day, balance=_pence(balance), low=low, high=high))
     end = as_of + timedelta(days=days)
     scheduled = [
         ScheduledPayment(day=day, payee=item.key, amount=item.amount)

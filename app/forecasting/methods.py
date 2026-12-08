@@ -23,6 +23,9 @@ DRIFT_WINDOW = 90
 EVERYDAY_MONTHS = 12  # the everyday rate is the median of this many recent 30-day totals
 MONTH_DAYS = 30
 SATURDAY = 5
+BAND_COVERAGE = 0.8  # the range should contain the real balance 8 days in 10
+BAND_MIN_ERRORS = 26  # past forecasts needed before a range is shown
+BAND_MIN_HISTORY = 365  # each past forecast had a year of history behind it, like today's
 
 
 def naive(balances: dict[date, Decimal], as_of: date, horizon: int) -> list[Decimal]:
@@ -68,6 +71,34 @@ def baseline(txns: Sequence[Txn], balance: Decimal, as_of: date, horizon: int) -
         running += everyday + scheduled.get(as_of + timedelta(days=h), Decimal(0))
         path.append(running)
     return BaselineForecast(path, everyday, items, scheduled)
+
+
+def error_band(
+    txns: Sequence[Txn], balances: dict[date, Decimal], as_of: date, horizon: int
+) -> tuple[list[Decimal], list[Decimal]] | None:
+    """How far below and above the baseline the real balance tends to land, per day ahead.
+
+    Replays the baseline from weekly past start dates whose 30 days have already happened and
+    takes the 10th and 90th percentiles of (actual − forecast). Backtested coverage is about 80%.
+    Returns (below, above) offsets to add to the forecast, or None with too little history.
+    """
+    first = min(balances)
+    errors: list[list[Decimal]] = []
+    origin = as_of - timedelta(days=horizon)
+    while origin - timedelta(days=BAND_MIN_HISTORY) >= first:
+        path = baseline(txns, balances[origin], origin, horizon).balances
+        actual = [balances[origin + timedelta(days=h)] for h in range(1, horizon + 1)]
+        errors.append([a - f for a, f in zip(actual, path, strict=True)])
+        origin -= timedelta(days=7)
+    if len(errors) < BAND_MIN_ERRORS:
+        return None
+    tail = (1 - BAND_COVERAGE) / 2
+    below, above = [], []
+    for h in range(horizon):
+        day_errors = sorted(e[h] for e in errors)
+        below.append(day_errors[int(tail * (len(day_errors) - 1))])
+        above.append(day_errors[int((1 - tail) * (len(day_errors) - 1))])
+    return below, above
 
 
 def _everyday_rate(txns: Sequence[Txn], as_of: date) -> Decimal:
