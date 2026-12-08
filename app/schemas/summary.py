@@ -13,7 +13,8 @@ class CategoryTotal(BaseModel):
 
 class CurrencySummary(BaseModel):
     currency: str
-    balance: Decimal  # sum of each account's newest current balance
+    balance: Decimal  # bank accounts' newest balances (cash you can spend)
+    investments: Decimal  # investment accounts' newest value (e.g. Trading 212 at market prices)
     money_in: Decimal
     money_out: Decimal  # negative
     net: Decimal

@@ -53,6 +53,17 @@ async def test_currencies_are_never_added_together(client, session):
     }
 
 
+async def test_investments_are_kept_apart_from_cash(client, session):
+    bank = await add_account(session, name="Current")
+    shares = await add_account(session, name="Trading 212", kind="investment")
+    await add_balance(session, bank, "500.00", at(11, 30))
+    await add_balance(session, shares, "9000.00", at(11, 30))
+
+    [summary] = (await client.get("/summary", params={"month": "2026-11"})).json()["currencies"]
+
+    assert (summary["balance"], summary["investments"]) == ("500.0000", "9000.0000")
+
+
 @pytest.mark.parametrize("month", ["2026-13", "2026-1", "nov"])
 async def test_invalid_month_is_rejected(client, month):
     assert (await client.get("/summary", params={"month": month})).status_code == 422

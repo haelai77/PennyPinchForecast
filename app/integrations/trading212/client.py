@@ -5,10 +5,17 @@ history:transactions. Live and demo accounts have separate keys and base URLs.
 """
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from app.integrations.trading212.errors import Trading212Rejected, Trading212Unavailable
-from app.integrations.trading212.schemas import AccountSummary, CashMovement, CashMovementPage
+from app.integrations.trading212.schemas import (
+    AccountSummary,
+    CashMovement,
+    Dividend,
+    Order,
+    Page,
+    Position,
+)
 
 LIVE_URL = "https://live.trading212.com"
 DEMO_URL = "https://demo.trading212.com"
@@ -30,16 +37,32 @@ class Trading212Client:
         return await self._get("/api/v0/equity/account/summary", AccountSummary)
 
     async def cash_movements(self) -> list[CashMovement]:
-        """Every deposit, withdrawal, fee and interest payment, following the pages to the end."""
-        movements: list[CashMovement] = []
-        path: str | None = f"/api/v0/equity/history/transactions?limit={PAGE_SIZE}"
-        while path:
-            page = await self._get(path, CashMovementPage)
-            movements.extend(page.items)
-            path = page.next_page_path  # the whole next path, cursor included; None at the end
-        return movements
+        """Every deposit, withdrawal, fee and interest payment."""
+        return await self._all_pages("/api/v0/equity/history/transactions", CashMovement)
 
-    async def _get[M: BaseModel](self, path: str, schema: type[M]) -> M:
+    async def orders(self) -> list[Order]:
+        """Every order, filled or not. Needs the history:orders permission."""
+        return await self._all_pages("/api/v0/equity/history/orders", Order)
+
+    async def dividends(self) -> list[Dividend]:
+        """Every dividend paid. Needs the history:dividends permission."""
+        return await self._all_pages("/api/v0/equity/history/dividends", Dividend)
+
+    async def positions(self) -> list[Position]:
+        """What the account holds right now. Needs the portfolio permission."""
+        return await self._get("/api/v0/equity/positions", list[Position])
+
+    async def _all_pages[T](self, path: str, item: type[T]) -> list[T]:
+        """Follow a history endpoint's pages to the end and return every item."""
+        items: list[T] = []
+        next_path: str | None = f"{path}?limit={PAGE_SIZE}"
+        while next_path:
+            page = await self._get(next_path, Page[item])
+            items.extend(page.items)
+            next_path = page.next_page_path  # the whole next path, cursor included
+        return items
+
+    async def _get[M](self, path: str, schema: type[M]) -> M:
         """GET a path and validate the body as `schema`, mapping failures to Trading 212 errors."""
         try:
             response = await self._http.get(self._base_url + path, auth=self._auth)
@@ -52,6 +75,6 @@ class Trading212Client:
         if not response.is_success:
             raise Trading212Rejected(response.status_code)
         try:
-            return schema.model_validate_json(response.content)
+            return TypeAdapter(schema).validate_json(response.content)
         except ValidationError as exc:
             raise Trading212Unavailable(f"Unexpected Trading 212 response from {path}.") from exc

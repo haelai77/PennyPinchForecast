@@ -15,6 +15,7 @@ async def add_account(
     name: str = "Current",
     currency: str = "GBP",
     synced_at: datetime | None = None,
+    kind: str = "account",
 ) -> int:
     connection = Connection(
         provider="truelayer",
@@ -30,7 +31,7 @@ async def add_account(
     account = Account(
         connection_id=connection.id,
         provider_account_id=f"acc-{name}",
-        kind="account",
+        kind=kind,
         account_type="TRANSACTION",
         display_name=name,
         currency=currency,
