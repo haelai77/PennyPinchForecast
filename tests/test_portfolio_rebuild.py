@@ -48,6 +48,7 @@ def mock_everything(held: float = 10, total_value: float = 505) -> None:
     bought = {
         "order": {"side": "BUY", "instrument": apple},
         "fill": {
+            "id": 1,
             "quantity": 10,
             "type": "TRADE",
             "filledAt": "2026-01-05T15:00:00Z",
@@ -62,7 +63,12 @@ def mock_everything(held: float = 10, total_value: float = 505) -> None:
         "currency": "GBP",
         "dateTime": "2026-01-05T09:00:00Z",
     }
-    dividend = {"amount": 5, "paidOn": "2026-01-07T10:00:00Z"}
+    dividend = {
+        "reference": "v1",
+        "ticker": "AAPL_US_EQ",
+        "amount": 5,
+        "paidOn": "2026-01-07T10:00:00Z",
+    }
     summary = {
         "id": 42,
         "currency": "GBP",

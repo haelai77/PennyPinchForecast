@@ -57,6 +57,36 @@ def mock_account(total_value: float = 9999.0) -> dict[str, respx.Route]:
         "nextPagePath": "/api/v0/equity/history/transactions?limit=50&cursor=abc",
     }
     second = {"items": [movement("r3", "FEE", 1, 21)], "nextPagePath": None}
+    fund = {
+        "ticker": "FWRGl_EQ",
+        "isin": "IE000716YHJ7",
+        "currency": "GBX",
+        "name": "FTSE All-World",
+    }
+    bought = {
+        "order": {"side": "BUY", "instrument": fund},
+        "fill": {
+            "id": 7,
+            "quantity": 2.5,
+            "type": "TRADE",
+            "filledAt": "2026-11-03T10:00:00Z",
+            "walletImpact": {"netValue": 250},
+        },
+    }
+    cancelled = {"order": {"side": "BUY", "instrument": fund}, "fill": None}
+    dividend = {
+        "reference": "v1",
+        "ticker": "VWRPl_EQ",
+        "amount": 4,
+        "paidOn": "2026-11-25T10:00:00Z",
+    }
+    history = f"{DEMO_URL}/api/v0/equity/history"
+    respx.get(url__startswith=f"{history}/orders").mock(
+        return_value=httpx.Response(200, json={"items": [bought, cancelled], "nextPagePath": None})
+    )
+    respx.get(url__startswith=f"{history}/dividends").mock(
+        return_value=httpx.Response(200, json={"items": [dividend], "nextPagePath": None})
+    )
     return {
         "summary": respx.get(SUMMARY_URL).mock(return_value=httpx.Response(200, json=summary)),
         "first": respx.get(MOVEMENTS_URL, params={"limit": "50"}).mock(
@@ -76,15 +106,25 @@ async def test_sync_stores_the_account_value_and_every_cash_movement(client, ses
     assert (result["bank"], result["status"], result["transactions"]) == (
         "Trading 212",
         "synced",
-        3,
+        5,
     )
     expected = "Basic " + base64.b64encode(b"key-1:secret-1").decode()
     assert routes["summary"].calls.last.request.headers["authorization"] == expected
     assert routes["first"].call_count == 2  # both pages
     account = await session.scalar(select(Account))
     assert account.kind == "investment"
-    amounts = await session.scalars(select(Transaction.amount).order_by(Transaction.booked_at))
-    assert [str(a) for a in amounts] == ["500.0000", "-100.0000", "-1.0000"]  # out is negative
+    rows = await session.execute(
+        select(Transaction.description, Transaction.amount, Transaction.category).order_by(
+            Transaction.booked_at
+        )
+    )
+    assert [(d, str(a), c) for d, a, c in rows] == [
+        ("Trading 212 deposit", "500.0000", "TRANSFER"),
+        ("Buy 2.5 × FWRG (FTSE All-World)", "-250.0000", "TRADE"),  # cash into shares
+        ("Trading 212 withdraw", "-100.0000", "TRANSFER"),
+        ("Trading 212 fee", "-1.0000", "FEE"),
+        ("Dividend from VWRP", "4.0000", "DIVIDEND"),
+    ]
     assert str(await session.scalar(select(BalanceSnapshot.current))) == "9999.0000"
 
 
@@ -95,7 +135,7 @@ async def test_syncing_twice_does_not_duplicate(client, session, trading212):
     await client.post("/sync")
     await client.post("/sync")
 
-    assert len((await session.scalars(select(Transaction))).all()) == 3
+    assert len((await session.scalars(select(Transaction))).all()) == 5
 
 
 @respx.mock
@@ -136,5 +176,16 @@ async def test_forecast_counts_money_moved_to_trading212_not_its_market_value(
 
     body = (await client.get("/forecast")).json()
 
-    # Bank £1,000 plus the £399 net moved to Trading 212 (500 − 100 − 1); market value ignored.
-    assert body["starting_balance"] == "1399.0000"
+    # Bank £1,000 plus £403 moved in (500 − 100 − 1 + 4 dividend). The £250 buy only turns
+    # cash into shares, and market value is ignored.
+    assert body["starting_balance"] == "1403.0000"
+
+
+@respx.mock
+async def test_trades_are_not_money_in_or_out_in_the_summary(client, trading212):
+    mock_account()
+    await client.post("/sync")
+
+    [month] = (await client.get("/summary", params={"month": "2026-11"})).json()["currencies"]
+
+    assert (month["money_in"], month["money_out"]) == ("504.0000", "-101.0000")  # no −250 buy

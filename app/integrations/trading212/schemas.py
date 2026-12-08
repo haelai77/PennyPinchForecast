@@ -42,6 +42,7 @@ class Instrument(BaseModel):
     ticker: str  # Trading 212's own code, e.g. VWRPl_EQ
     isin: str
     currency: str
+    name: str | None = None
 
 
 class OrderDetails(BaseModel):
@@ -56,6 +57,7 @@ class WalletImpact(BaseModel):
 class Fill(BaseModel):
     """How an order was filled. `quantity` is signed: negative for a sell."""
 
+    id: int
     quantity: Decimal
     type: str  # TRADE, STOCK_SPLIT, …
     filled_at: datetime = Field(alias="filledAt")
@@ -72,6 +74,8 @@ class Order(BaseModel):
 class Dividend(BaseModel):
     """One item of GET /equity/history/dividends. `amount` is in the account currency."""
 
+    reference: str
+    ticker: str
     amount: Decimal
     paid_on: datetime = Field(alias="paidOn")
 

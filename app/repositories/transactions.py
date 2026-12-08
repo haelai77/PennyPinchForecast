@@ -16,6 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Transaction
 
+# Buying or selling shares moves cash into or out of shares inside the same account: it isn't
+# income or spending, so money totals and the forecast leave these rows out.
+TRADE = "TRADE"
+_NOT_A_TRADE = Transaction.category.is_distinct_from(TRADE)
+
 
 @dataclass(frozen=True)
 class TransactionValues:
@@ -126,7 +131,7 @@ async def month_totals(session: AsyncSession, since: datetime, until: datetime) 
     money_out = func.coalesce(func.sum(Transaction.amount).filter(Transaction.amount < 0), 0)
     rows = await session.execute(
         select(Transaction.currency, money_in, money_out)
-        .where(Transaction.booked_at >= since, Transaction.booked_at < until)
+        .where(Transaction.booked_at >= since, Transaction.booked_at < until, _NOT_A_TRADE)
         .group_by(Transaction.currency)
     )
     return list(rows)
@@ -144,6 +149,7 @@ async def spending_by_category(
             Transaction.booked_at >= since,
             Transaction.booked_at < until,
             Transaction.amount < 0,
+            _NOT_A_TRADE,
         )
         .group_by(Transaction.currency, category)
         .order_by(Transaction.currency, total)  # most negative = biggest spend first
@@ -161,6 +167,10 @@ async def booked_for_accounts(session: AsyncSession, account_ids: Collection[int
             Transaction.amount,
             Transaction.description,
             Transaction.category,
-        ).where(Transaction.is_pending.is_(False), Transaction.account_id.in_(account_ids))
+        ).where(
+            Transaction.is_pending.is_(False),
+            Transaction.account_id.in_(account_ids),
+            _NOT_A_TRADE,
+        )
     )
     return list(rows)
