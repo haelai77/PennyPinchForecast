@@ -3,6 +3,9 @@
 Transfers between your own connected accounts cancel out in the total, so the forecast only
 follows real income and spending. Investment accounts (Trading 212) count as the money moved into
 them, not their market value, so share prices don't move a cash forecast.
+
+Computing it takes a second or two (most of it is replaying past forecasts for the range), so
+results are cached until the next sync changes the data.
 """
 
 from datetime import timedelta
@@ -14,8 +17,13 @@ from app.forecasting import methods, recurring
 from app.forecasting.series import AccountHistory, Txn, total_daily_balances
 from app.models import AccountKind
 from app.repositories import accounts as accounts_repo
+from app.repositories import connections as connections_repo
+from app.repositories import forecast_cache as forecast_cache_repo
 from app.repositories import transactions as transactions_repo
 from app.schemas.forecast import ForecastDay, ForecastOut, ScheduledPayment
+
+DEFAULT_DAYS = 30
+DEFAULT_CURRENCY = "GBP"
 
 
 class NoForecastData(Exception):
@@ -89,6 +97,24 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
         lowest=lowest,
         goes_below_zero=lowest.balance < Decimal(0),
     )
+
+
+async def cached_forecast(session: AsyncSession, days: int, currency: str) -> ForecastOut:
+    """The forecast from the cache if nothing has synced since it was computed; otherwise compute,
+    store and commit it. Raises NoForecastData."""
+    version = await connections_repo.latest_change(session)
+    if version is None:
+        raise NoForecastData(f"No synced {currency} accounts to forecast. Run POST /sync first.")
+    stored = await forecast_cache_repo.get_forecast(session, currency, days, version)
+    if stored is not None:
+        return ForecastOut.model_validate(stored)
+
+    result = await forecast_total(session, days, currency)
+    await forecast_cache_repo.put_forecast(
+        session, currency, days, version, result.model_dump(mode="json")
+    )
+    await session.commit()
+    return result
 
 
 def _pence(amount: Decimal) -> Decimal:

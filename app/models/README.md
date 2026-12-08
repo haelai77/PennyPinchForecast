@@ -11,5 +11,6 @@ SQLAlchemy table definitions, one module per table. Importing `app.models` regis
 | `account.py` | `accounts`: accounts and cards under a connection. |
 | `balance_snapshot.py` | `balance_snapshots`: balances over time. |
 | `transaction.py` | `transactions`: money movements, unique per provider transaction ID. |
+| `forecast_cache.py` | `forecast_cache`: the latest forecast per currency and length, with the data version it was computed from. |
 
 Adding a table: create a module here, import it in `__init__.py`, then autogenerate a migration (see [database docs](../../docs/database/README.md#schema-migrations)).

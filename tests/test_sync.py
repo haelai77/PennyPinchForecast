@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.crypto import encrypt
 from app.integrations.truelayer.auth import TOKEN_URL
 from app.integrations.truelayer.data import ACCOUNTS_URL, ME_URL
-from app.models import Account, BalanceSnapshot, Connection, Transaction
+from app.models import Account, BalanceSnapshot, Connection, ForecastCache, Transaction
 from app.services.connections import complete_connection
 from app.services.sync import (
     FULL_HISTORY,
@@ -442,3 +442,8 @@ async def test_sync_endpoint_reports_each_bank(client, session_maker):
     assert result["bank"] == "first-direct"
     assert result["status"] == "synced"
     assert result["transactions"] == 1
+    async with session_maker() as session:
+        cached = await session.scalar(
+            select(ForecastCache.days).where(ForecastCache.currency == "GBP")
+        )
+    assert cached == 30  # the default forecast is ready before anyone asks for it
