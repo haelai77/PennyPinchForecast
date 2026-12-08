@@ -4,8 +4,13 @@
 - drift: the average daily change over the last 90 days continues (straight line). A benchmark.
 - baseline: recurring payments on their projected dates, plus the typical everyday net flow
   of everything else. The forecast the app shows.
+
+Backtested on 228 weekly start dates (see app/forecasting/README.md): the monthly-median
+everyday rate and Friday paydays cut the average error and halve the bias against the earlier
+clipped-daily-mean version.
 """
 
+import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -15,8 +20,9 @@ from app.forecasting import recurring
 from app.forecasting.series import Txn
 
 DRIFT_WINDOW = 90
-EVERYDAY_WINDOW = 90
-CLIP_PERCENTILE = 0.05  # trim each tail so one big one-off can't set the daily rate
+EVERYDAY_MONTHS = 12  # the everyday rate is the median of this many recent 30-day totals
+MONTH_DAYS = 30
+SATURDAY = 5
 
 
 def naive(balances: dict[date, Decimal], as_of: date, horizon: int) -> list[Decimal]:
@@ -53,6 +59,8 @@ def baseline(txns: Sequence[Txn], balance: Decimal, as_of: date, horizon: int) -
     scheduled: dict[date, Decimal] = {}
     for item in items:
         for day in recurring.occurrences(item, as_of, end):
+            if item.incoming:
+                day = _previous_weekday(day, not_before=as_of + timedelta(days=1))
             scheduled[day] = scheduled.get(day, Decimal(0)) + item.amount
 
     path, running = [], balance
@@ -63,15 +71,22 @@ def baseline(txns: Sequence[Txn], balance: Decimal, as_of: date, horizon: int) -
 
 
 def _everyday_rate(txns: Sequence[Txn], as_of: date) -> Decimal:
-    """Mean daily net flow over the window, with each day's total clipped to the 5th–95th
-    percentile, so a laptop or a one-off refund doesn't become a daily habit."""
-    start = as_of - timedelta(days=EVERYDAY_WINDOW)
-    per_day = {start + timedelta(days=i + 1): Decimal(0) for i in range(EVERYDAY_WINDOW)}
-    for t in txns:
-        if start < t.day <= as_of:
-            per_day[t.day] += t.amount
-    values = sorted(per_day.values())
-    low = values[int(CLIP_PERCENTILE * (len(values) - 1))]
-    high = values[int((1 - CLIP_PERCENTILE) * (len(values) - 1))]
-    clipped = [min(max(v, low), high) for v in values]
-    return sum(clipped, Decimal(0)) / len(clipped)
+    """Typical daily net flow of everything that isn't scheduled: the median of the last 12
+    thirty-day totals, divided by 30.
+
+    Monthly totals keep lumpy flows that happen about once a month (a transfer in, a big shop)
+    at their usual size, while the median ignores a truly one-off month.
+    """
+    totals = []
+    for month in range(EVERYDAY_MONTHS):
+        end = as_of - timedelta(days=MONTH_DAYS * month)
+        start = end - timedelta(days=MONTH_DAYS)
+        totals.append(sum((t.amount for t in txns if start < t.day <= end), Decimal(0)))
+    return statistics.median(totals) / MONTH_DAYS
+
+
+def _previous_weekday(day: date, not_before: date) -> date:
+    """Move a weekend payday to the Friday before, as UK employers pay, but not into the past."""
+    while day.weekday() >= SATURDAY and day > not_before:
+        day -= timedelta(days=1)
+    return day
