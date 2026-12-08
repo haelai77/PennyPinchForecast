@@ -1,0 +1,34 @@
+"""Typed application settings, read from environment variables and the repo-root .env file."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=Path(__file__).resolve().parents[2] / ".env",  # repo root
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "PennyPinchForcast"
+    truelayer_client_id: str = ""
+    truelayer_client_secret: SecretStr = SecretStr("")
+    truelayer_redirect_uri: str = "https://console.truelayer.com/redirect-page"
+    # SQLAlchemy URL using the psycopg driver, e.g. postgresql+psycopg://user:pw@host:5432/db
+    database_url: SecretStr = SecretStr("")
+    # Fernet key used to encrypt bank tokens before they are stored.
+    token_encryption_key: SecretStr = SecretStr("")
+    # Trading 212 API key and secret (read-only permissions). Empty: Trading 212 isn't synced.
+    trading212_api_key: str = ""
+    trading212_api_secret: SecretStr = SecretStr("")
+    trading212_base_url: str = "https://live.trading212.com"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Load settings once; also usable as a FastAPI dependency."""
+    return Settings()
