@@ -6,7 +6,7 @@ Pure functions over a day-by-day history: no database, no HTTP. `services/foreca
 | --- | --- |
 | `series.py` | `Txn`, `AccountHistory`; `daily_balances()` rebuilds each day's balance backwards from one known balance; `total_daily_balances()` adds accounts up, so transfers between your own accounts cancel. |
 | `recurring.py` | Finds payments on a schedule and projects them. **Monthly:** one per calendar month within a 7-day stretch (the month treated as a circle, so the 30th, 31st and 1st are close). **Interval:** a steady gap of 7–120 days, or about a year. Bills (direct debit, standing order, bill payment) need 3 payments (2 if yearly); anything else needs 4. Stopped once 1.5 periods overdue. |
-| `methods.py` | `naive` and `drift` (benchmarks) and `baseline`: recurring payments on their dates plus the everyday rate (mean daily net of everything else over 90 days, each day clipped to the 5th–95th percentile). |
+| `methods.py` | `naive` and `drift` (benchmarks); `baseline`: recurring payments on their dates (weekend paydays on the Friday before) plus the everyday rate (median of the last twelve 30-day totals of everything else, ÷ 30); `error_band`: an 80% range from how far past forecasts were off. |
 
 ## Backtest
 
@@ -16,3 +16,21 @@ uv run python -m scripts.backtest_forecasts
 ```
 
 Forecasts 30 days from a start date every week (each with at least a year of history), using only what was known then, and scores naive, drift, seasonal naive, the rules baseline and TimesFM 3 against what happened. Writes plots and a CSV to `reports/`, which is gitignored because it contains real balances.
+
+## Why this forecast
+
+Chosen by rolling backtest: a 30-day forecast from every week since mid-2022 (228 start dates, each with a year of history), scored against what happened. The **clean** set is the 44 start dates from 2026, when every account is visible; earlier dates include Trading 212 deposits from Chase before Chase's open-banking history begins, which look like money from nowhere.
+
+| Method | All: error / lowest / bias | Clean: error / lowest / bias |
+| --- | --- | --- |
+| naive (flat) | £1,613 / £1,068 / −£630 | £1,326 / £372 / −£1,039 |
+| TimesFM 3 on the balance | £1,551 / £990 / −£629 | £1,232 / £336 / −£858 |
+| previous rules (clipped daily mean) | £1,480 / £1,038 / −£243 | £991 / £396 / −£323 |
+| **current rules** | **£1,451** / £1,029 / **−£126** | **£945** / £413 / **−£83** |
+| best TimesFM hybrid, averaged with the rules | £1,461 / £1,051 / −£187 | £922 / £388 / −£101 |
+
+- **Monthly-median everyday rate.** The clipped daily mean threw away inflows that arrive about once a month (transfers in, refunds), so forecasts ran low. Thirty-day totals keep them at their usual size; the median of twelve still ignores a one-off month.
+- **Friday paydays.** UK employers pay on the previous working day when payday falls at the weekend.
+- **Stopped after 1.25 periods** rather than 1.5: cancelled payments stop being projected sooner.
+- **TimesFM isn't used by the app.** Its best variant (forecasting the everyday flow, averaged with the rules) gains about 2.5% on the clean dates, loses slightly on all dates, and its ranking swings with the context length: within noise for 44 overlapping windows (about 10 independent months), and not worth a 2.5 GB image. It stays in `scripts/backtest_forecasts.py` as a benchmark.
+- **Range, not probability.** The 80% range from past errors covers 82% of real outcomes on the clean dates. A "chance of dropping below £X" scored no better than always quoting the historical rate, so it isn't shown.
