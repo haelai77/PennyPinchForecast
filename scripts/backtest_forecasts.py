@@ -32,6 +32,9 @@ from app.services.forecast import load_account_histories  # noqa: E402
 HORIZON = 30
 STEP_DAYS = 7  # one origin a week
 MIN_HISTORY_DAYS = 365  # every method gets at least a year of history
+# From here every account is visible (Chase's open-banking history starts Dec 2025). Before it,
+# deposits from Chase into Trading 212 look like money from nowhere and inflate every error.
+CLEAN_FROM = date(2026, 1, 5)
 TIMESFM_CONTEXT = 1024  # days of history given to TimesFM
 REPORTS = Path(__file__).resolve().parents[1] / "reports"
 MAIN_METHODS = ("rules baseline", "TimesFM 3")  # drawn thicker than the benchmarks
@@ -122,9 +125,18 @@ def score(forecasts: dict[str, np.ndarray], actual: np.ndarray) -> dict[str, dic
             "by_day": np.abs(f - actual).mean(axis=0),
             "overall": float(np.abs(f - actual).mean()),
             "lowest_point": float(np.abs(f.min(axis=1) - actual.min(axis=1)).mean()),
+            "bias": float((f - actual).mean()),  # negative: forecasts too low
         }
         for name, f in forecasts.items()
     }
+
+
+def print_table(title: str, scores: dict[str, dict]) -> None:
+    """One line per method, best first: whole-path error, lowest-point error and bias."""
+    print(f"\n{title}\n{'method':<16}{'error £':>10}{'lowest £':>11}{'bias £':>10}")
+    for name in sorted(scores, key=lambda n: scores[n]["overall"]):
+        s = scores[name]
+        print(f"{name:<16}{s['overall']:>10.2f}{s['lowest_point']:>11.2f}{s['bias']:>+10.2f}")
 
 
 def write_csv(scores: dict[str, dict]) -> None:
@@ -241,10 +253,13 @@ def main() -> None:
     forecasts, quantiles = forecast_all(balances, txns, origins)
     actual = actual_paths(balances, origins)
     scores = score(forecasts, actual)
-
-    print(f"\n{'method':<16}{'error £':>10}{'lowest-point error £':>24}")
-    for name in sorted(scores, key=lambda n: scores[n]["overall"]):
-        print(f"{name:<16}{scores[name]['overall']:>10.2f}{scores[name]['lowest_point']:>24.2f}")
+    print_table("all start dates", scores)
+    clean = np.array([o >= CLEAN_FROM for o in origins])
+    if clean.any():
+        clean_forecasts = {name: f[clean] for name, f in forecasts.items()}
+        print_table(
+            f"clean: from {CLEAN_FROM} (n={clean.sum()})", score(clean_forecasts, actual[clean])
+        )
 
     REPORTS.mkdir(exist_ok=True)
     write_csv(scores)
