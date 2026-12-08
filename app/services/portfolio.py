@@ -19,7 +19,7 @@ from app.portfolio.ledger import Trade, replay
 from app.portfolio.valuation import value_each_day
 from app.repositories import accounts as accounts_repo
 from app.repositories import portfolio_values as portfolio_repo
-from app.services.trading212 import signed_amount
+from app.services.trading212 import signed_amount, trade_cash
 
 PRICE_LEAD = timedelta(days=7)  # fetch a week early, so the first day has a price to carry
 SHARE_TOLERANCE = Decimal("0.000001")
@@ -88,10 +88,7 @@ def _trade(o: Order) -> Trade:
     """A filled order as shares and cash. Splits and other non-trade fills move shares only."""
     fill = o.fill
     assert fill is not None
-    cash = Decimal(0)
-    if fill.type == "TRADE":  # net value is always positive: buys spend it, sells receive it
-        spent = o.order.side == "BUY"
-        cash = -fill.wallet_impact.net_value if spent else fill.wallet_impact.net_value
+    cash = trade_cash(o) if fill.type == "TRADE" else Decimal(0)
     return Trade(fill.filled_at.date(), o.order.instrument.ticker, fill.quantity, cash)
 
 
