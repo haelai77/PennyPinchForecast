@@ -200,3 +200,24 @@ def test_drift_continues_the_average_daily_change():
     balances = {AS_OF - timedelta(days=90): D("1000"), AS_OF: D("910")}
 
     assert methods.drift(balances, AS_OF, 2) == [D("909"), D("908")]
+
+
+def history(days: int, daily: str) -> tuple[list[Txn], dict[date, Decimal]]:
+    """`days` of one identical spend per day ending on AS_OF, with the matching daily balances."""
+    txns = [Txn(AS_OF - timedelta(days=i), D(daily), f"CAFE {i % 3}") for i in range(days)]
+    balances = daily_balances(txns, D("1000"), AS_OF, AS_OF - timedelta(days=days - 1))
+    return txns, balances
+
+
+def test_the_range_comes_from_how_wrong_past_forecasts_were():
+    txns, balances = history(800, "-3")  # perfectly steady spending: past forecasts were exact
+
+    below, above = methods.error_band(txns, balances, AS_OF, 30)
+
+    assert set(below) == set(above) == {D(0)}
+
+
+def test_no_range_without_enough_history():
+    txns, balances = history(400, "-3")  # too few past start dates with a year behind them
+
+    assert methods.error_band(txns, balances, AS_OF, 30) is None

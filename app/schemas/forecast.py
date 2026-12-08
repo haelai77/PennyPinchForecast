@@ -9,6 +9,9 @@ from pydantic import BaseModel
 class ForecastDay(BaseModel):
     day: date
     balance: Decimal  # predicted end-of-day total
+    # 80% range from how far past forecasts were off; None with under a year and a half of history
+    low: Decimal | None = None
+    high: Decimal | None = None
 
 
 class ScheduledPayment(BaseModel):

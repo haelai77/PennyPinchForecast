@@ -50,7 +50,7 @@ async def test_forecast_warns_when_the_balance_would_go_below_zero(client, sessi
     body = (await client.get("/forecast")).json()
 
     assert body["goes_below_zero"] is True
-    assert body["lowest"] == {"day": "2026-12-01", "balance": "-300.00"}
+    assert body["lowest"] == {"day": "2026-12-01", "balance": "-300.00", "low": None, "high": None}
 
 
 async def test_the_total_adds_up_every_account(client, session):
