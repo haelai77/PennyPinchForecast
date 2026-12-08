@@ -39,7 +39,7 @@ YEARLY_DAYS = (350, 380)  # …or about a year
 INTERVAL_TOLERANCE = 0.10  # each gap within 10% of the typical gap (at least 1 day)
 REGULAR_SHARE = 0.7  # this share of gaps must be regular
 BILL_CATEGORIES = {"DIRECT_DEBIT", "STANDING_ORDER", "BILL_PAYMENT"}
-STOPPED_AFTER = 1.5  # periods overdue before a stream counts as stopped
+STOPPED_AFTER = 1.25  # periods overdue before a stream counts as stopped
 MONTH_WORDS = (
     r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april"
     r"|june|july|august|september|october|november|december)\b"

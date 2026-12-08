@@ -148,7 +148,7 @@ def test_monthly_projection_handles_short_months_and_late_payments():
 def test_baseline_adds_scheduled_items_and_the_everyday_rate():
     salary = monthly("ACME SALARY", "2000", [28] * 6)
     rent = monthly("LANDLORD RENT", "-800", [1] * 6)
-    coffee = [Txn(AS_OF - timedelta(days=i), D("-3"), f"CAFE {i}") for i in range(90)]
+    coffee = [Txn(AS_OF - timedelta(days=i), D("-3"), f"CAFE {i}") for i in range(360)]
 
     forecast = methods.baseline(salary + rent + coffee, D("1000"), AS_OF, horizon=31)
 
@@ -158,12 +158,42 @@ def test_baseline_adds_scheduled_items_and_the_everyday_rate():
 
 
 def test_one_big_purchase_does_not_become_a_daily_habit():
-    small = [Txn(AS_OF - timedelta(days=i), D("-2"), "BAKERY") for i in range(90)]
+    small = [Txn(AS_OF - timedelta(days=i), D("-2"), "BAKERY") for i in range(360)]
     laptop = [Txn(AS_OF - timedelta(days=10), D("-1500"), "LAPTOP SHOP")]
 
     rate = methods.baseline(small + laptop, D("0"), AS_OF, 1).everyday_per_day
 
-    assert D("-3") < rate < D("-1.9")  # without clipping it would be about -18.7
+    assert rate == D("-2")  # the median month ignores the laptop month
+
+
+def test_a_lumpy_monthly_inflow_counts_at_its_usual_size():
+    """A transfer in that arrives about once a month is part of normal life, not a one-off."""
+    days_into_month = [3, 17, 9, 25, 5, 21, 12, 28, 7, 19, 2, 14]  # irregular: not a schedule
+    monthly_top_up = [
+        Txn(AS_OF - timedelta(days=30 * m + d), D("300"), "TOP UP")
+        for m, d in enumerate(days_into_month)
+    ]
+
+    rate = methods.baseline(monthly_top_up, D("0"), AS_OF, 1).everyday_per_day
+
+    assert rate == D("10")  # £300 a month, where daily clipping would have thrown it away
+
+
+def test_weekend_paydays_land_on_the_friday_before():
+    oct_31 = date(2026, 10, 31)
+    pay = monthly("ACME SALARY", "2000", [28] * 6)  # ends on 28 Nov; shift back a month
+    pay = [
+        Txn(
+            t.day.replace(month=t.day.month - 1) if t.day.month > 1 else t.day,
+            t.amount,
+            t.description,
+        )
+        for t in pay
+    ]
+
+    scheduled = methods.baseline(pay, D("0"), oct_31, 30).scheduled
+
+    assert scheduled == {date(2026, 11, 27): D("2000")}  # 28 Nov 2026 is a Saturday
 
 
 def test_drift_continues_the_average_daily_change():
