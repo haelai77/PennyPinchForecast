@@ -9,6 +9,7 @@ from app.models.base import Base
 from app.models.connection import Connection
 from app.models.enums import AccountKind, Provider
 from app.models.oauth_attempt import OAuthAttempt
+from app.models.portfolio_value import PortfolioValue
 from app.models.transaction import Transaction
 
 __all__ = [
@@ -18,6 +19,7 @@ __all__ = [
     "Base",
     "Connection",
     "OAuthAttempt",
+    "PortfolioValue",
     "Provider",
     "Transaction",
 ]

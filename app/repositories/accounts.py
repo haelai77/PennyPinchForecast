@@ -89,3 +89,14 @@ async def list_accounts(session: AsyncSession) -> list[AccountWithBalance]:
 
 async def account_exists(session: AsyncSession, account_id: int) -> bool:
     return await session.get(Account, account_id) is not None
+
+
+async def find_account(session: AsyncSession, provider: str) -> int | None:
+    """The id of the first account under a provider (e.g. the one Trading 212 account)."""
+    return await session.scalar(
+        select(Account.id)
+        .join(Connection, Account.connection_id == Connection.id)
+        .where(Connection.provider == provider)
+        .order_by(Account.id)
+        .limit(1)
+    )

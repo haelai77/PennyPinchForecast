@@ -12,6 +12,7 @@ The Python package containing the FastAPI backend. Each folder has one responsib
 | [services/](services/README.md) | Rules that combine storage and external calls, e.g. keeping tokens fresh. |
 | [schemas/](schemas/README.md) | Response models: the JSON shapes endpoints return. |
 | [forecasting/](forecasting/README.md) | Forecast maths: daily balances, recurring payments, the baseline. No database or HTTP. |
+| [portfolio/](portfolio/README.md) | Portfolio maths: replay trades into daily holdings, value them in pounds. No database or HTTP. |
 | [integrations/](integrations/README.md) | Outgoing calls to external APIs (TrueLayer). |
 | [routers/](routers/README.md) | Incoming HTTP endpoints. |
 

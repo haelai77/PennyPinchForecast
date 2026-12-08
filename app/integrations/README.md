@@ -9,7 +9,8 @@ Code for calling external services from the backend. Nothing here touches the da
 | `truelayer/http.py` | `request_json()`: the one place requests are sent. Maps failures to TrueLayer errors (keeping the HTTP status) and validates the JSON body into a pydantic model. |
 | `truelayer/schemas.py` | Pydantic models for the TrueLayer responses the app reads, including `DataResults[T]`, the Data API's `results` envelope. `TrueLayerTransaction.raw` keeps each item exactly as sent. |
 | `truelayer/errors.py` | `TrueLayerUnavailable` (unreachable or 5xx: retry later), `TrueLayerRejected` (4xx, with the OAuth error code), `TrueLayerBadResponse` (unexpected shape). Callers never see raw `httpx` or pydantic errors. |
-| `trading212/` | `Trading212Client(http, api_key, api_secret)`: `account_summary()` (value, free cash, currency) and `cash_movements()` (deposits, withdrawals, fees, interest; follows `nextPagePath` to the end). HTTP Basic auth with your own read-only key. Errors: `Trading212Unavailable` (down, 5xx, 429), `Trading212Rejected` (401 wrong key, 403 missing permission). |
+| `trading212/` | `Trading212Client(http, api_key, api_secret)`: `account_summary()`, `cash_movements()`, `orders()`, `dividends()` (each follows `nextPagePath` to the end) and `positions()`. HTTP Basic auth with your own read-only key. Errors: `Trading212Unavailable` (down, 5xx, 429), `Trading212Rejected` (401 wrong key, 403 missing permission). |
+| `market_data/` | Free public market data, no keys: `daily_closes()` (Yahoo chart API; pence → pounds; split-adjusted closes turned back into traded prices), `gbp_rates()` (ECB rates via Frankfurter, units per £1), `yahoo_symbols()` (Trading 212 ticker + ISIN → Yahoo symbol via OpenFIGI, e.g. `FB_US_EQ` → `META`). Errors: `MarketDataError`. |
 | `truelayer/__init__.py` | Re-exports the clients, models and errors, so callers import from `app.integrations.truelayer`. URLs stay in the submodules. |
 
 ## How the clients are wired

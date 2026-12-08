@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models import AccountKind
 from app.repositories import accounts as accounts_repo
 from app.repositories import transactions as transactions_repo
 from app.schemas.summary import CategoryTotal, CurrencySummary, MonthSummary
@@ -26,9 +27,11 @@ async def monthly_summary(session: AsyncSession, month: date) -> MonthSummary:
     since, until = month_bounds(month)
 
     balances: dict[str, Decimal] = defaultdict(Decimal)
+    investments: dict[str, Decimal] = defaultdict(Decimal)
     for row in await accounts_repo.list_accounts(session):
         if row.balance is not None:
-            balances[row.balance.currency] += row.balance.current
+            bucket = investments if row.account.kind == AccountKind.INVESTMENT else balances
+            bucket[row.balance.currency] += row.balance.current
 
     totals = {
         currency: (money_in, money_out)
@@ -43,12 +46,13 @@ async def monthly_summary(session: AsyncSession, month: date) -> MonthSummary:
         categories[currency].append(CategoryTotal(category=category, total=total, count=count))
 
     summaries = []
-    for currency in sorted(balances.keys() | totals.keys()):
+    for currency in sorted(balances.keys() | investments.keys() | totals.keys()):
         money_in, money_out = totals.get(currency, (Decimal(0), Decimal(0)))
         summaries.append(
             CurrencySummary(
                 currency=currency,
                 balance=balances.get(currency, Decimal(0)),
+                investments=investments.get(currency, Decimal(0)),
                 money_in=money_in,
                 money_out=money_out,
                 net=money_in + money_out,

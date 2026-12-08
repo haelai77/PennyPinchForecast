@@ -5,6 +5,7 @@ there and money in here. Its balance snapshot is the account's total value at ma
 """
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,11 +77,19 @@ async def sync_trading212(
     )
 
 
-def _transaction_values(m: CashMovement) -> transactions_repo.TransactionValues:
-    """A cash movement as a transaction row: withdrawals and fees negative, the rest as sent."""
-    amount = -abs(m.amount) if m.type in MONEY_OUT else m.amount
+def signed_amount(m: CashMovement) -> Decimal:
+    """A cash movement's effect on the account: withdrawals and fees negative, deposits positive,
+    anything else as Trading 212 sends it."""
+    if m.type in MONEY_OUT:
+        return -abs(m.amount)
     if m.type == "DEPOSIT":
-        amount = abs(m.amount)
+        return abs(m.amount)
+    return m.amount
+
+
+def _transaction_values(m: CashMovement) -> transactions_repo.TransactionValues:
+    """A cash movement as a transaction row."""
+    amount = signed_amount(m)
     return transactions_repo.TransactionValues(
         provider_transaction_id=f"t212-{m.reference}",
         booked_at=m.date_time,
