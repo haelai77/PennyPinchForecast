@@ -22,6 +22,7 @@ Fill in `.env` using `.env.example` as a guide, then:
 uv sync
 docker compose up -d db
 uv run alembic upgrade head
+uv run python -m scripts.download_chronos   # optional: the Chronos-2 forecast line, ~480 MB
 uv run fastapi dev app/main.py
 ```
 

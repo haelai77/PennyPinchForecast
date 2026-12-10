@@ -73,6 +73,8 @@ os.environ.update(
     # Never reach a real Trading 212 account from tests, whatever .env contains.
     TRADING212_API_KEY="",
     TRADING212_API_SECRET="",
+    # Rules forecast only: the real Chronos-2 file is slow to load and isn't ours to test.
+    CHRONOS_MODEL_PATH="/nonexistent/chronos-2.onnx",
 )
 
 from app.core.config import get_settings  # noqa: E402
