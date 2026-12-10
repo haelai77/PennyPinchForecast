@@ -28,6 +28,14 @@ uv run fastapi dev app/main.py
 
 Open [API docs](http://localhost:8000/docs) or the [health check](http://localhost:8000/health).
 
+### Run with Docker
+
+```bash
+docker compose up -d --build
+```
+
+This runs the database and the API image (`Dockerfile`). The image holds the app, the migrations and the Chronos-2 model, which is downloaded and checked against its SHA-256 at build time. On start, the container upgrades the database to the latest migration, then serves on `127.0.0.1:8000`, as a non-root user. The image is about 900 MB, mostly the model (480 MB) and the Python packages (290 MB, with no PyTorch). It builds for `amd64` and `arm64` (`docker buildx build --platform linux/arm64 .`); both give identical forecasts.
+
 Run the tests. Each run creates its own throwaway `pennypinch_test_<timestamp>_<random>` database on the local server, builds it with the Alembic migrations and drops it afterwards (leftovers from killed runs are removed after an hour); they refuse to run against a non-local server unless `ALLOW_REMOTE_TEST_DB=1`:
 
 ```bash

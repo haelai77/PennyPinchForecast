@@ -1,0 +1,16 @@
+# Only what the Dockerfile copies is needed. Secrets and personal data never enter the build.
+.env
+.env.*
+.git
+.venv
+.pytest_cache
+.ruff_cache
+**/__pycache__
+models
+reports
+data
+docs
+tests
+*.csv
+*.pdf
+*.log
