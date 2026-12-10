@@ -9,7 +9,7 @@ Routers group related HTTP endpoints and are registered in `app/main.py`.
 | `accounts.py` | `GET /accounts`: each account with its bank and newest balance. |
 | `transactions.py` | `GET /transactions`: newest first; filter by `account_id`, `from`/`to` (inclusive dates) and `include_pending`; `limit` up to 200; keyset paging with an opaque `next_cursor`. |
 | `summary.py` | `GET /summary?month=YYYY-MM`: per currency, balance, money in, money out, net and spending by category (pending included). |
-| `forecast.py` | `GET /forecast?days=30&currency=GBP`: daily predicted total across accounts, the recurring payments behind it, the lowest point and whether it goes below zero. Cached until the next sync. 404 before the first sync. |
+| `forecast.py` | `GET /forecast?days=30&currency=GBP`: daily predicted total across accounts, the recurring payments behind it, the lowest point and whether it goes below zero, plus `chronos` (Chronos-2's median and 80% range) when the model file is installed. Cached until the next sync. 404 before the first sync. |
 | `portfolio.py` | `POST /portfolio/rebuild` rebuilds the Trading 212 daily value history (409 before the first sync, 502 if a data source fails); `GET /portfolio/history?from&to` returns it, oldest first. |
 | `sync.py` | `POST /sync`: syncs every connected bank, then Trading 212 if an API key is set, and returns one result each (`synced`, `reconnect_required`, `unavailable` or `failed`). Then refreshes the cached default forecast (a failure there is logged, not returned). |
 

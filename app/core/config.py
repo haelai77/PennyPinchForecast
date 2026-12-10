@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     trading212_api_key: str = ""
     trading212_api_secret: SecretStr = SecretStr("")
     trading212_base_url: str = "https://live.trading212.com"
+    # Chronos-2 ONNX model (scripts/download_chronos.py). Missing file: rules forecast only.
+    chronos_model_path: Path = Path(__file__).resolve().parents[2] / "models" / "chronos-2.onnx"
 
 
 @lru_cache

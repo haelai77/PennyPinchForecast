@@ -27,5 +27,8 @@ class ForecastOut(BaseModel):
     everyday_per_day: Decimal  # typical net flow of everything not scheduled
     days: list[ForecastDay]
     scheduled: list[ScheduledPayment]  # recurring payments expected in the forecast
-    lowest: ForecastDay
+    lowest: ForecastDay  # of the rules forecast
     goes_below_zero: bool
+    # Chronos-2's median with its 80% range (10th–90th percentile), for comparison with the
+    # rules. None if the model file isn't installed (scripts/download_chronos.py).
+    chronos: list[ForecastDay] | None = None

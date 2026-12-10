@@ -26,6 +26,9 @@ backups/
 *.pdf
 *.log
 
+# Downloaded model files (scripts/download_chronos.py)
+models/
+
 # Editors and generated output
 .idea/
 .vs/
