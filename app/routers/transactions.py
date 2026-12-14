@@ -28,6 +28,7 @@ async def list_transactions(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 50,
     cursor: str | None = None,
 ) -> TransactionPage:
+    """List transactions newest first, one page at a time; 404 for an unknown account."""
     if since and until and since > until:
         raise HTTPException(422, "'from' must be on or before 'to'.")
     if account_id is not None and not await accounts_repo.account_exists(session, account_id):
@@ -51,6 +52,7 @@ async def list_transactions(
 
 
 def _start_of(day: date) -> datetime:
+    """Midnight UTC at the start of the day."""
     return datetime.combine(day, time.min, tzinfo=UTC)
 
 
@@ -61,6 +63,7 @@ def _encode_cursor(booked_at: datetime, transaction_id: int) -> str:
 
 
 def _decode_cursor(cursor: str) -> tuple[datetime, int]:
+    """Read the sort key back out of a cursor; 422 if it is malformed."""
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
         booked_at, transaction_id = raw.split("|")

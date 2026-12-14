@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 
 class Cash(BaseModel):
+    """The account's cash balance."""
+
     available_to_trade: Decimal = Field(alias="availableToTrade")
 
 
@@ -46,11 +48,15 @@ class Instrument(BaseModel):
 
 
 class OrderDetails(BaseModel):
+    """Which way an order went and what it was for."""
+
     side: str  # BUY or SELL
     instrument: Instrument
 
 
 class WalletImpact(BaseModel):
+    """How much cash an order moved in or out of the account."""
+
     net_value: Decimal = Field(alias="netValue")  # GBP paid or received, always positive
 
 

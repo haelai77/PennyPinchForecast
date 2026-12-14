@@ -44,7 +44,7 @@ flowchart TB
 |---|---|---|
 | 1 | Page load | Browser → GitHub Pages |
 | 2 | API request | Browser → Cloudflare edge → tunnel → `cloudflared` → FastAPI → Neon |
-| 3 | Bank connection | Browser → FastAPI `/connections/truelayer/start` → TrueLayer and bank → browser redirect to `api.yourdomain/connections/truelayer/callback` → FastAPI exchanges the code with TrueLayer → tokens stored encrypted in Neon |
+| 3 | Bank connection | Browser → FastAPI `/api/connections/truelayer/start` → TrueLayer and bank → browser redirect to `yourdomain/api/connections/truelayer/callback` → FastAPI exchanges the code with TrueLayer → tokens stored encrypted in Neon |
 | 4 | Data sync | FastAPI → TrueLayer → Neon |
 | 5 | Nightly backup | GitHub Actions → `pg_dump` from Neon → `age` encryption → R2 |
 
@@ -57,7 +57,8 @@ The portfolio page is public; real bank data is not.
 | Route | Data | Access |
 | --- | --- | --- |
 | Demo endpoints | Neon `demo` branch with synthetic or sandbox data | Public, CORS allows the portfolio origin |
-| Private endpoints (connections, real accounts, forecasts) | Neon main branch | Cloudflare Access policy on those paths, plus an application-level session check |
+| Private endpoints (`/api/*`: connections, real accounts, forecasts) | Neon main branch | Cloudflare Access policy on `/api`, plus the app verifying Access's signed token (`app/core/access.py`) |
+| `/api/public/forecast-preview` | the forecast's shape on a 0–1 scale, no amounts | Public (Access Bypass) |
 
 A hidden URL is not access control. Every private endpoint must check authentication even behind Access.
 

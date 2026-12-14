@@ -31,6 +31,8 @@ class PortfolioNotSynced(Exception):
 
 @dataclass(frozen=True)
 class RebuildResult:
+    """The outcome of rebuilding an investment account's daily values."""
+
     account_id: int
     first_day: date
     last_day: date

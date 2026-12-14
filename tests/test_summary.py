@@ -11,6 +11,7 @@ pytestmark = pytest.mark.anyio
 
 
 def at(month: int, day: int) -> datetime:
+    """Noon UTC on the given day of 2026."""
     return datetime(2026, month, day, 12, tzinfo=UTC)
 
 
@@ -23,7 +24,7 @@ async def test_month_totals_and_categories(client, session):
     await add_transactions(session, gbp, (at(11, 29), "-5.00"), pending=True)  # spent already
     await add_transactions(session, gbp, (at(10, 31), "-999.00"), (at(12, 1), "-999.00"))
 
-    body = (await client.get("/summary", params={"month": "2026-11"})).json()
+    body = (await client.get("/api/summary", params={"month": "2026-11"})).json()
 
     assert body["month"] == "2026-11"
     [summary] = body["currencies"]
@@ -45,7 +46,7 @@ async def test_currencies_are_never_added_together(client, session):
     await add_transactions(session, gbp, (at(11, 3), "-10"))
     await add_transactions(session, eur, (at(11, 3), "-20"), currency="EUR")
 
-    body = (await client.get("/summary", params={"month": "2026-11"})).json()
+    body = (await client.get("/api/summary", params={"month": "2026-11"})).json()
 
     assert {c["currency"]: c["money_out"] for c in body["currencies"]} == {
         "EUR": "-20.0000",
@@ -59,14 +60,14 @@ async def test_investments_are_kept_apart_from_cash(client, session):
     await add_balance(session, bank, "500.00", at(11, 30))
     await add_balance(session, shares, "9000.00", at(11, 30))
 
-    [summary] = (await client.get("/summary", params={"month": "2026-11"})).json()["currencies"]
+    [summary] = (await client.get("/api/summary", params={"month": "2026-11"})).json()["currencies"]
 
     assert (summary["balance"], summary["investments"]) == ("500.0000", "9000.0000")
 
 
 @pytest.mark.parametrize("month", ["2026-13", "2026-1", "nov"])
 async def test_invalid_month_is_rejected(client, month):
-    assert (await client.get("/summary", params={"month": month})).status_code == 422
+    assert (await client.get("/api/summary", params={"month": month})).status_code == 422
 
 
 def test_december_ends_at_new_year():

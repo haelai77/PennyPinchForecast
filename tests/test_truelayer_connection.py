@@ -21,13 +21,14 @@ from app.repositories.oauth_attempts import create_oauth_attempt
 
 pytestmark = pytest.mark.anyio
 
-START_PATH = "/connections/truelayer/start"
+START_PATH = "/api/connections/truelayer/start"
 START = f"{START_PATH}?bank=ob-first-direct"
-CALLBACK = "/connections/truelayer/callback"
+CALLBACK = "/api/connections/truelayer/callback"
 COOKIE = "truelayer_oauth_state"
 
 
 def token_response(access: str = "access-1", refresh: str = "refresh-1") -> httpx.Response:
+    """A successful token endpoint response."""
     return httpx.Response(
         200,
         json={
@@ -40,6 +41,7 @@ def token_response(access: str = "access-1", refresh: str = "refresh-1") -> http
 
 
 def me_response(bank_id: str = "ob-first-direct", name: str = "first direct") -> httpx.Response:
+    """A /me response for the given bank."""
     return httpx.Response(
         200,
         json={
@@ -59,6 +61,7 @@ def no_accounts() -> respx.Route:
 
 
 def state_cookie(response: httpx.Response):
+    """The OAuth state cookie the response sets."""
     cookie = SimpleCookie()
     for header in response.headers.get_list("set-cookie"):
         cookie.load(header)
@@ -66,6 +69,7 @@ def state_cookie(response: httpx.Response):
 
 
 def state_from(response: httpx.Response) -> str:
+    """The `state` parameter of the redirect's URL."""
     return parse_qs(urlparse(response.headers["location"]).query)["state"][0]
 
 
@@ -88,6 +92,7 @@ async def callback(
 
 
 async def count(session: AsyncSession, model: type) -> int:
+    """Count the model's rows."""
     return await session.scalar(select(func.count()).select_from(model)) or 0
 
 
@@ -102,7 +107,7 @@ async def test_start_redirects_to_truelayer_with_required_parameters(client):
     assert (location.scheme, location.netloc) == ("https", "auth.truelayer.com")
     assert query["response_type"] == "code"
     assert query["client_id"] == "test-client-id"
-    assert query["redirect_uri"] == "http://test/connections/truelayer/callback"
+    assert query["redirect_uri"] == "http://test/api/connections/truelayer/callback"
     assert query["scope"] == SCOPES
     assert "offline_access" in query["scope"].split()  # needed for refresh tokens
     assert len(query["state"]) >= 43  # 32 random bytes, URL-safe base64
@@ -127,7 +132,7 @@ async def test_start_sets_a_locked_down_state_cookie(client):
 
     cookie = state_cookie(response)
     assert cookie.value == state_from(response)
-    assert cookie["path"] == "/connections/truelayer"
+    assert cookie["path"] == "/api/connections/truelayer"
     assert cookie["httponly"] is True
     assert cookie["samesite"].lower() == "lax"
     assert cookie["max-age"] == "600"
@@ -187,7 +192,7 @@ async def test_successful_callback_stores_encrypted_tokens(client, session):
     assert "access-1" not in response.text
     cleared = state_cookie(response)
     assert cleared["max-age"] == "0"
-    assert cleared["path"] == "/connections/truelayer"  # browsers only delete a matching path
+    assert cleared["path"] == "/api/connections/truelayer"  # browsers only delete a matching path
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["referrer-policy"] == "no-referrer"
 
@@ -195,7 +200,7 @@ async def test_successful_callback_stores_encrypted_tokens(client, session):
     assert {k: v[0] for k, v in form.items()} == {
         "grant_type": "authorization_code",
         "code": "auth-code",
-        "redirect_uri": "http://test/connections/truelayer/callback",
+        "redirect_uri": "http://test/api/connections/truelayer/callback",
         "client_id": "test-client-id",
         "client_secret": "test-client-secret",
     }

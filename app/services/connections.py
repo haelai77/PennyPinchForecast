@@ -27,6 +27,7 @@ class ConnectedBank:
 
     @property
     def label(self) -> str:
+        """The bank's name, or its id if TrueLayer gave no name."""
         return self.bank_name or self.bank_id
 
 

@@ -55,6 +55,8 @@ SCA_EXCEEDED = "sca_exceeded"
 
 
 class SyncStatus(StrEnum):
+    """How a connection's sync ended."""
+
     SYNCED = "synced"
     RECONNECT_REQUIRED = "reconnect_required"  # the user must reconnect this bank
     UNAVAILABLE = "unavailable"  # TrueLayer or the bank is down; retry later
@@ -63,6 +65,8 @@ class SyncStatus(StrEnum):
 
 @dataclass(frozen=True)
 class SyncResult:
+    """What one connection's sync did, or why it failed."""
+
     connection_id: int
     bank: str
     status: SyncStatus
@@ -240,6 +244,7 @@ def _require_no_gap(bank: str, covered_until: datetime, now: datetime) -> None:
 
 
 def _history_start(newest_booked: datetime | None, now: datetime) -> datetime:
+    """Fetch from a week before the newest booked transaction, but no further back than allowed."""
     earliest = now - MAX_HISTORY
     if newest_booked is None:
         return earliest
@@ -253,6 +258,7 @@ async def _write(
     fetched: Sequence[_FetchedAccount],
     now: datetime,
 ) -> SyncResult:
+    """Store the fetched accounts, balances and transactions and mark the connection synced."""
     # Lock the connection: two syncs of the same bank run one after the other, not interleaved.
     if await connections_repo.get_connection_for_update(session, connection_id) is None:
         raise ReconnectRequired("The connection was deleted during the sync.")
@@ -285,6 +291,7 @@ async def _write(
 
 
 def _account_values(account: TrueLayerAccount) -> accounts_repo.AccountValues:
+    """Map a TrueLayer account to the values stored for it."""
     return accounts_repo.AccountValues(
         provider_account_id=account.account_id,
         kind=AccountKind.ACCOUNT,
@@ -296,6 +303,7 @@ def _account_values(account: TrueLayerAccount) -> accounts_repo.AccountValues:
 
 
 def _balance_values(balance: TrueLayerBalance) -> balances_repo.BalanceValues:
+    """Map a TrueLayer balance to the values stored for it."""
     return balances_repo.BalanceValues(
         current=balance.current,
         available=balance.available,
@@ -305,6 +313,7 @@ def _balance_values(balance: TrueLayerBalance) -> balances_repo.BalanceValues:
 
 
 def _transaction_values(t: TrueLayerTransaction) -> transactions_repo.TransactionValues:
+    """Map a TrueLayer transaction to the values stored for it."""
     return transactions_repo.TransactionValues(
         provider_transaction_id=t.transaction_id,
         booked_at=t.timestamp,

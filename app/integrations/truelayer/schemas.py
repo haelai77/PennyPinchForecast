@@ -75,6 +75,7 @@ class TrueLayerTransaction(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _keep_raw(cls, data: Any) -> Any:
+        """Copy the incoming item into `raw` before parsing, so it is stored unchanged."""
         if isinstance(data, dict):
             return {**data, "raw": dict(data)}
         return data

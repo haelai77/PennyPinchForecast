@@ -101,7 +101,7 @@ def mock_account(total_value: float = 9999.0) -> dict[str, respx.Route]:
 async def test_sync_stores_the_account_value_and_every_cash_movement(client, session, trading212):
     routes = mock_account()
 
-    [result] = (await client.post("/sync")).json()
+    [result] = (await client.post("/api/sync")).json()
 
     assert (result["bank"], result["status"], result["transactions"]) == (
         "Trading 212",
@@ -132,8 +132,8 @@ async def test_sync_stores_the_account_value_and_every_cash_movement(client, ses
 async def test_syncing_twice_does_not_duplicate(client, session, trading212):
     mock_account()
 
-    await client.post("/sync")
-    await client.post("/sync")
+    await client.post("/api/sync")
+    await client.post("/api/sync")
 
     assert len((await session.scalars(select(Transaction))).all()) == 5
 
@@ -153,14 +153,14 @@ async def test_trading212_problems_are_reported_per_account(
 ):
     respx.get(SUMMARY_URL).mock(return_value=response)
 
-    [result] = (await client.post("/sync")).json()
+    [result] = (await client.post("/api/sync")).json()
 
     assert result["status"] == status
     assert message in result["message"]
 
 
 async def test_without_an_api_key_trading212_is_not_synced(client):
-    assert (await client.post("/sync")).json() == []
+    assert (await client.post("/api/sync")).json() == []
 
 
 @respx.mock
@@ -174,7 +174,7 @@ async def test_forecast_counts_money_moved_to_trading212_not_its_market_value(
     mock_account(total_value=9999.0)
     await sync_trading212(session, Trading212Client(http, "key-1", "secret-1", DEMO_URL))
 
-    body = (await client.get("/forecast")).json()
+    body = (await client.get("/api/forecast")).json()
 
     # Bank £1,000 plus £403 moved in (500 − 100 − 1 + 4 dividend). The £250 buy only turns
     # cash into shares, and market value is ignored.
@@ -184,8 +184,8 @@ async def test_forecast_counts_money_moved_to_trading212_not_its_market_value(
 @respx.mock
 async def test_trades_are_not_money_in_or_out_in_the_summary(client, trading212):
     mock_account()
-    await client.post("/sync")
+    await client.post("/api/sync")
 
-    [month] = (await client.get("/summary", params={"month": "2026-11"})).json()["currencies"]
+    [month] = (await client.get("/api/summary", params={"month": "2026-11"})).json()["currencies"]
 
     assert (month["money_in"], month["money_out"]) == ("504.0000", "-101.0000")  # no −250 buy

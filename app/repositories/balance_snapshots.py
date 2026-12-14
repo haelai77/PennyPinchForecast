@@ -12,6 +12,8 @@ from app.models import BalanceSnapshot
 
 @dataclass(frozen=True)
 class BalanceValues:
+    """The fields needed to store one balance snapshot."""
+
     current: Decimal
     available: Decimal | None
     currency: str

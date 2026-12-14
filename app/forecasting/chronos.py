@@ -36,6 +36,8 @@ LOW, MEDIAN, HIGH = QUANTILES.index(0.1), QUANTILES.index(0.5), QUANTILES.index(
 
 @dataclass(frozen=True)
 class ModelForecast:
+    """Chronos-2's forecast of the balance, one value per day ahead."""
+
     median: list[Decimal]  # predicted balance for each day ahead
     low: list[Decimal]  # 10th percentile: an 80% range together with `high`
     high: list[Decimal]  # 90th percentile

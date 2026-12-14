@@ -24,7 +24,13 @@ from app.repositories import accounts as accounts_repo
 from app.repositories import connections as connections_repo
 from app.repositories import forecast_cache as forecast_cache_repo
 from app.repositories import transactions as transactions_repo
-from app.schemas.forecast import ForecastDay, ForecastOut, ScheduledPayment
+from app.schemas.forecast import (
+    ForecastDay,
+    ForecastOut,
+    ForecastPreviewOut,
+    PreviewLine,
+    ScheduledPayment,
+)
 
 DEFAULT_DAYS = 30
 DEFAULT_CURRENCY = "GBP"
@@ -111,6 +117,34 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
         lowest=lowest,
         goes_below_zero=lowest.balance < Decimal(0),
         chronos=chronos,
+    )
+
+
+def to_preview(forecast: ForecastOut) -> ForecastPreviewOut:
+    """The forecast's shape without its amounts: every value moved onto one shared 0–1 scale."""
+    lines = [forecast.days] + ([forecast.chronos] if forecast.chronos else [])
+    values = [forecast.starting_balance] + [
+        v for line in lines for p in line for v in (p.balance, p.low, p.high) if v is not None
+    ]
+    bottom = min(values)
+    span = (max(values) - bottom) or Decimal(1)  # a flat forecast sits at 0
+
+    def scale(value: Decimal | None) -> float | None:
+        """Where `value` sits between the chart's lowest (0) and highest (1) value."""
+        return None if value is None else round(float((value - bottom) / span), 3)
+
+    def preview(points: list[ForecastDay]) -> PreviewLine:
+        """One forecast line, with its range, on the shared scale."""
+        return PreviewLine(
+            balance=[scale(p.balance) for p in points],
+            low=[scale(p.low) for p in points],
+            high=[scale(p.high) for p in points],
+        )
+
+    return ForecastPreviewOut(
+        start=scale(forecast.starting_balance),
+        rules=preview(forecast.days),
+        chronos=preview(forecast.chronos) if forecast.chronos else None,
     )
 
 

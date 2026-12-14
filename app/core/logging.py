@@ -12,10 +12,12 @@ class RedactQueryString(logging.Filter):
     """
 
     def __init__(self, paths: frozenset[str]) -> None:
+        """Store the paths whose query strings should be redacted."""
         super().__init__()
         self.paths = paths
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """Redact the query string if the record's path is one of ours; never drop a record."""
         args = record.args
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
             path, has_query, _ = args[2].partition("?")

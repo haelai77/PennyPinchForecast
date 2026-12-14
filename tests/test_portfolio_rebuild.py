@@ -106,7 +106,7 @@ async def test_rebuild_values_every_day_and_matches_trading212(session, http, cl
 
     assert (result.first_day, result.days, result.holdings_mismatches) == (MON, 5, [])
     assert (result.rebuilt_value, result.live_value) == (505, 505)  # £105 cash + 10 × $50 / 1.25
-    history = (await client.get("/portfolio/history", params={"from": "2026-01-06"})).json()
+    history = (await client.get("/api/portfolio/history", params={"from": "2026-01-06"})).json()
     assert [(d["day"], d["value"], d["cash"]) for d in history["days"]][:2] == [
         ("2026-01-06", "500.0000", "100.0000"),
         ("2026-01-07", "505.0000", "105.0000"),  # the dividend lands
@@ -126,7 +126,7 @@ async def test_a_holding_that_differs_from_trading212_is_reported(session, http)
 
 
 async def test_rebuild_needs_an_api_key(client):
-    assert (await client.post("/portfolio/rebuild")).status_code == 404
+    assert (await client.post("/api/portfolio/rebuild")).status_code == 404
 
 
 async def test_rebuild_needs_a_synced_account_first(client, http):
@@ -134,6 +134,6 @@ async def test_rebuild_needs_a_synced_account_first(client, http):
         http, "k", "s", DEMO_URL
     )
     try:
-        assert (await client.post("/portfolio/rebuild")).status_code == 409
+        assert (await client.post("/api/portfolio/rebuild")).status_code == 409
     finally:
         app.dependency_overrides.pop(get_trading212_client)

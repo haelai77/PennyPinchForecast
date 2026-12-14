@@ -25,6 +25,7 @@ target_metadata = Base.metadata
 
 
 def database_url() -> str:
+    """The database to migrate; raise if none is configured."""
     # Read from app settings (.env / environment), not alembic.ini, so secrets stay out of Git.
     # Code that runs Alembic programmatically (tests) may pass its own URL instead.
     url = config.attributes.get("database_url") or get_settings().database_url.get_secret_value()
@@ -64,6 +65,7 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
+    """Run the migrations on an open connection."""
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():

@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict
 
 
 class TransactionOut(BaseModel):
+    """One transaction as the API returns it."""
+
     model_config = ConfigDict(from_attributes=True)  # build straight from a Transaction row
 
     id: int
@@ -21,6 +23,8 @@ class TransactionOut(BaseModel):
 
 
 class TransactionPage(BaseModel):
+    """One page of transactions, newest first."""
+
     items: list[TransactionOut]
     # Pass as ?cursor= to get the next (older) page; None on the last page.
     next_cursor: str | None

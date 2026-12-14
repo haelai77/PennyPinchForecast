@@ -17,6 +17,8 @@ from app.models import Account, BalanceSnapshot, Connection, Transaction
 
 @dataclass(frozen=True)
 class AccountValues:
+    """The fields needed to insert or update one account."""
+
     provider_account_id: str
     kind: str  # an AccountKind value
     account_type: str | None
@@ -62,6 +64,8 @@ async def latest_booked_at(session: AsyncSession, connection_id: int) -> dict[st
 
 @dataclass(frozen=True)
 class AccountWithBalance:
+    """An account with its bank, last sync time and newest balance."""
+
     account: Account
     bank: str
     last_synced_at: datetime | None
@@ -88,6 +92,7 @@ async def list_accounts(session: AsyncSession) -> list[AccountWithBalance]:
 
 
 async def account_exists(session: AsyncSession, account_id: int) -> bool:
+    """Whether an account with this id exists."""
     return await session.get(Account, account_id) is not None
 
 

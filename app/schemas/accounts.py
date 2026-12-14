@@ -7,12 +7,16 @@ from pydantic import BaseModel
 
 
 class BalanceOut(BaseModel):
+    """An account's balance at one point in time."""
+
     current: Decimal
     available: Decimal | None
     as_of: datetime
 
 
 class AccountOut(BaseModel):
+    """One account as the API returns it."""
+
     id: int
     bank: str
     display_name: str

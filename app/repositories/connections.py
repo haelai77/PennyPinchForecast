@@ -83,6 +83,7 @@ async def get_or_create_tokenless_connection(
 
 
 async def mark_synced(session: AsyncSession, connection_id: int, synced_at: datetime) -> None:
+    """Record when the connection last synced successfully."""
     await session.execute(
         update(Connection)
         .where(Connection.id == connection_id)

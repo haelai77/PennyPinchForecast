@@ -18,7 +18,7 @@ async def test_each_account_shows_its_newest_balance(client, session):
     await add_balance(session, current, "75.00", T.replace(day=15))
     savings = await add_account(session, name="Savings")  # never synced: no balance yet
 
-    response = await client.get("/accounts")
+    response = await client.get("/api/accounts")
 
     assert response.status_code == 200
     by_id = {a["id"]: a for a in response.json()}

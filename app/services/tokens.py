@@ -25,6 +25,8 @@ class ReconnectRequired(Exception):
 
 @dataclass(frozen=True)
 class EncryptedTokens:
+    """A connection's tokens, encrypted and ready to store."""
+
     access_token: str
     refresh_token: str | None
     access_token_expires_at: datetime
@@ -70,6 +72,7 @@ async def get_valid_access_token(
 async def _refresh_locked(
     session: AsyncSession, connection_id: int, auth: TrueLayerAuthClient, now: datetime
 ) -> str:
+    """Refresh the token under a row lock, store the new tokens and return the access token."""
     await session.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
     # Lock the row so two refreshes can't both spend the same (possibly rotating) refresh token.
     locked = await connections_repo.get_connection_for_update(session, connection_id)
@@ -101,4 +104,5 @@ async def _refresh_locked(
 
 
 def _is_fresh(expires_at: datetime, now: datetime) -> bool:
+    """Whether the token is still valid for longer than the refresh margin."""
     return expires_at - REFRESH_MARGIN > now
