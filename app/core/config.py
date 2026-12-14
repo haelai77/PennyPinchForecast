@@ -8,6 +8,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """App settings, read from the environment and the repo's .env file."""
+
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",  # repo root
         env_file_encoding="utf-8",
@@ -26,6 +28,12 @@ class Settings(BaseSettings):
     trading212_api_key: str = ""
     trading212_api_secret: SecretStr = SecretStr("")
     trading212_base_url: str = "https://live.trading212.com"
+    # Chronos-2 ONNX model (scripts/download_chronos.py). Missing file: rules forecast only.
+    chronos_model_path: Path = Path(__file__).resolve().parents[2] / "models" / "chronos-2.onnx"
+    # Cloudflare Access: the team domain (e.g. pennypinch.cloudflareaccess.com, no https://) and
+    # the application's AUD tag. Both empty: no check (local development). See app/core/access.py.
+    cf_access_team_domain: str = ""
+    cf_access_aud: str = ""
 
 
 @lru_cache

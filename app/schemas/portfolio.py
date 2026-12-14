@@ -7,17 +7,23 @@ from pydantic import BaseModel
 
 
 class DayValue(BaseModel):
+    """An investment account's value at the end of one day."""
+
     day: date
     value: Decimal  # cash plus holdings at that day's prices
     cash: Decimal
 
 
 class PortfolioHistory(BaseModel):
+    """An investment account's value day by day."""
+
     account_id: int
     days: list[DayValue]  # oldest first
 
 
 class RebuildOut(BaseModel):
+    """The outcome of rebuilding an investment account's history, with checks against live data."""
+
     account_id: int
     first_day: date
     last_day: date

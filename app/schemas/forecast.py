@@ -1,4 +1,4 @@
-"""Response model for GET /forecast. Amounts are signed: negative is money out."""
+"""Response models for GET /forecast and the public preview. Amounts are signed: negative is out."""
 
 from datetime import date
 from decimal import Decimal
@@ -7,6 +7,8 @@ from pydantic import BaseModel
 
 
 class ForecastDay(BaseModel):
+    """The predicted balance for one day."""
+
     day: date
     balance: Decimal  # predicted end-of-day total
     # 80% range from how far past forecasts were off; None with under a year and a half of history
@@ -15,17 +17,44 @@ class ForecastDay(BaseModel):
 
 
 class ScheduledPayment(BaseModel):
+    """A recurring payment expected on a day in the forecast."""
+
     day: date
     payee: str  # the cleaned-up description the stream was matched on
     amount: Decimal
 
 
 class ForecastOut(BaseModel):
+    """The balance forecast for one currency."""
+
     currency: str
     as_of: date  # the last day with a known balance for every account
     starting_balance: Decimal  # total across accounts at the end of as_of
     everyday_per_day: Decimal  # typical net flow of everything not scheduled
     days: list[ForecastDay]
     scheduled: list[ScheduledPayment]  # recurring payments expected in the forecast
-    lowest: ForecastDay
+    lowest: ForecastDay  # of the rules forecast
     goes_below_zero: bool
+    # Chronos-2's median with its 80% range (10th–90th percentile), for comparison with the
+    # rules. None if the model file isn't installed (scripts/download_chronos.py).
+    chronos: list[ForecastDay] | None = None
+
+
+class PreviewLine(BaseModel):
+    """One forecast line on the preview's 0–1 scale. Item i is day i + 1 after today."""
+
+    balance: list[float]
+    low: list[float | None]  # None where the forecast has no 80% range
+    high: list[float | None]
+
+
+class ForecastPreviewOut(BaseModel):
+    """The forecast's shape for logged-out visitors: no amounts, dates or payees.
+
+    Every value shares one scale, 0 being the lowest on the chart and 1 the highest, so the lines
+    and ranges keep their real positions relative to each other.
+    """
+
+    start: float  # today's balance on the same scale
+    rules: PreviewLine
+    chronos: PreviewLine | None = None

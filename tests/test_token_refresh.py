@@ -23,6 +23,7 @@ NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 
 
 def refreshed(access: str = "access-2", refresh: str | None = "refresh-2") -> httpx.Response:
+    """A token endpoint response; pass refresh=None for one without a refresh token."""
     body = {"access_token": access, "expires_in": 3600, "token_type": "Bearer"}
     if refresh:
         body["refresh_token"] = refresh
@@ -34,6 +35,7 @@ async def make_connection(
     expires_at: datetime,
     refresh: str | None = "refresh-1",
 ) -> int:
+    """Store a first direct connection whose token expires at `expires_at`; return its id."""
     async with session_maker() as session:
         conn = Connection(
             provider="truelayer",
@@ -59,7 +61,10 @@ async def load(session: AsyncSession, connection_id: int) -> Connection:
 def valid_token(
     session_maker: async_sessionmaker[AsyncSession], truelayer_auth: TrueLayerAuthClient
 ) -> Callable[[Connection], Awaitable[str]]:
+    """A function that gets a valid access token for a connection at NOW."""
+
     async def call(connection: Connection) -> str:
+        """Get a valid access token for the connection at NOW."""
         return await get_valid_access_token(
             connection, truelayer_auth, sessionmaker=session_maker, now=NOW
         )
@@ -70,6 +75,7 @@ def valid_token(
 async def stored_tokens(
     session_maker: async_sessionmaker[AsyncSession], connection_id: int
 ) -> tuple[str, str]:
+    """Read the connection's decrypted access and refresh tokens from a fresh session."""
     async with session_maker() as fresh:
         conn = await load(fresh, connection_id)
         return decrypt(conn.access_token), decrypt(conn.refresh_token)
@@ -204,6 +210,7 @@ async def test_concurrent_refreshes_spend_the_refresh_token_once(valid_token, se
     conn_id = await make_connection(session_maker, NOW - timedelta(seconds=5))
 
     async def refresh_in_own_session() -> str:
+        """Load the connection in a new session and get a valid token for it."""
         async with session_maker() as s:
             return await valid_token(await load(s, conn_id))
 

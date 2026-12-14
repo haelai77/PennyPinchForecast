@@ -24,6 +24,8 @@ _NOT_A_TRADE = Transaction.category.is_distinct_from(TRADE)
 
 @dataclass(frozen=True)
 class TransactionValues:
+    """The fields needed to insert or update one transaction."""
+
     provider_transaction_id: str
     booked_at: datetime
     description: str
@@ -37,6 +39,7 @@ class TransactionValues:
 
 
 def _rows(account_id: int, transactions: Sequence[TransactionValues], *, pending: bool) -> list:
+    """Turn transactions into insert rows for one account, flagged pending or booked."""
     return [{"account_id": account_id, "is_pending": pending, **vars(t)} for t in transactions]
 
 

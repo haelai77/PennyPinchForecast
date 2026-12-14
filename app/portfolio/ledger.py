@@ -19,6 +19,8 @@ class Trade:
 
 @dataclass(frozen=True)
 class Holdings:
+    """Shares held per instrument and cash left after replaying the ledger."""
+
     shares: dict[str, Decimal]  # only holdings with shares left
     cash: Decimal
 

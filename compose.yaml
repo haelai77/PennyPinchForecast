@@ -1,4 +1,30 @@
 services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      # Inside compose the database is the `db` service, not localhost.
+      DATABASE_URL: postgresql+psycopg://pennypinch:${POSTGRES_PASSWORD}@db:5432/pennypinch
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Cloudflare Tunnel: dials out to Cloudflare, which forwards your public hostname to api:8000.
+  # No inbound port is opened. Only starts when asked: docker compose --profile tunnel up -d
+  # Put Cloudflare Access (a login) in front of the hostname before adding it in the dashboard.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.0
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}  # from the Zero Trust dashboard, kept in .env
+    depends_on:
+      - api
+    restart: unless-stopped
+    profiles: [tunnel]
+
   db:
     image: postgres:18
 

@@ -33,6 +33,7 @@ NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
 
 def tx(tx_id: str, amount: str, day: int = 20, **extra: Any) -> dict[str, Any]:
+    """A TrueLayer transaction item dated in November 2026."""
     return {
         "transaction_id": tx_id,
         "timestamp": f"2026-11-{day:02d}T09:00:00+00:00",
@@ -48,6 +49,7 @@ def tx(tx_id: str, amount: str, day: int = 20, **extra: Any) -> dict[str, Any]:
 
 
 def results(*items: dict[str, Any]) -> httpx.Response:
+    """A TrueLayer response wrapping the items in `results`."""
     return httpx.Response(200, json={"results": list(items)})
 
 
@@ -94,6 +96,7 @@ async def make_connection(
     token: str = "access-1",
     expires_at: datetime = NOW + timedelta(hours=1),
 ) -> int:
+    """Store a TrueLayer connection and return its id."""
     async with session_maker() as session:
         conn = Connection(
             provider="truelayer",
@@ -113,6 +116,7 @@ def sync(session_maker, truelayer_auth, http):
     """Sync one connection at NOW, the way POST /sync would."""
 
     async def run(connection_id: int, now: datetime = NOW):
+        """Sync the connection in its own session."""
         async with session_maker() as session:
             return await sync_connection(
                 session, connection_id, truelayer_auth, http, sessionmaker=session_maker, now=now
@@ -122,10 +126,12 @@ def sync(session_maker, truelayer_auth, http):
 
 
 async def count(session: AsyncSession, model: type, *where: Any) -> int:
+    """Count the model's rows matching the conditions."""
     return await session.scalar(select(func.count()).select_from(model).where(*where)) or 0
 
 
 def requested_from(route: respx.Route) -> datetime:
+    """The `from` date of the route's last request."""
     return datetime.fromisoformat(route.calls.last.request.url.params["from"])
 
 
@@ -434,7 +440,7 @@ async def test_sync_endpoint_reports_each_bank(client, session_maker):
     mock_bank(booked=[tx("b1", "-1")], balance_at=now.isoformat())
     conn_id = await make_connection(session_maker, expires_at=now + timedelta(hours=1))
 
-    response = await client.post("/sync")
+    response = await client.post("/api/sync")
 
     assert response.status_code == 200
     [result] = response.json()

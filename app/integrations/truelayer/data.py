@@ -28,6 +28,7 @@ class TrueLayerDataClient:
     """Reads bank data for one connection."""
 
     def __init__(self, http: httpx.AsyncClient, access_token: str) -> None:
+        """Share the app's HTTP client and authorise each request with the connection's token."""
         self._http = http
         self._headers = {"Authorization": f"Bearer {access_token}"}
 
@@ -39,9 +40,11 @@ class TrueLayerDataClient:
         return results[0]
 
     async def accounts(self) -> list[TrueLayerAccount]:
+        """List the connection's bank accounts."""
         return await self._get(ACCOUNTS_URL, TrueLayerAccount, "/accounts")
 
     async def balance(self, account_id: str) -> TrueLayerBalance:
+        """Fetch one account's balance; raise TrueLayerBadResponse if none comes back."""
         results = await self._get(
             f"{ACCOUNTS_URL}/{account_id}/balance", TrueLayerBalance, "/accounts/{id}/balance"
         )

@@ -27,6 +27,7 @@ async def test_errors_from_any_endpoint_become_clear_responses(error, status, me
     app = main.create_app()
 
     async def boom() -> None:
+        """Raise the error under test."""
         raise error
 
     app.add_api_route("/boom", boom)
@@ -59,6 +60,7 @@ def test_create_app_installs_the_access_log_filter(caplog):
 
 def test_startup_fails_without_a_usable_encryption_key(monkeypatch):
     def broken_key():
+        """Fail as get_fernet does when the encryption key is missing."""
         raise ValueError("Set TOKEN_ENCRYPTION_KEY")
 
     monkeypatch.setattr(main, "get_fernet", broken_key)

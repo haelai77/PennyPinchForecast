@@ -6,6 +6,13 @@ The backend runs on an Oracle Always Free VM, and the database is Neon Postgres.
 
 This replaces the laptop hosting described in [research/03-hosting-and-dns.md](../research/03-hosting-and-dns.md). The tunnel and identity-gate ideas from that document still apply.
 
+## Status after phase D (14 December 2026)
+
+- **Built and running locally:** the API image, the `tunnel` service and a Cloudflare Access application on `pennypinch.leo-j-lai.dev`. All of `/api` needs an Access login, and the API also verifies Access's signed token (`app/core/access.py`). One public path override, `/api/public/*`, serves the forecast preview.
+- **Demo mode was dropped.** Logged-out visitors get `/api/public/forecast-preview`: the real forecast's shape on a 0–1 scale, with no amounts.
+- **Order from here:** frontend (a new page in the portfolio site, built against the local API with no tunnel), then CI, then this deployment.
+- **Open question for deploy:** the portfolio page and the API are on different origins. Logged-in calls need the Access cookie sent cross-origin (`credentials: "include"`), CORS for the portfolio origin on both Access and the API, and a SameSite setting that allows it. If the portfolio is served from `leo-j-lai.dev`, the two are the same *site*, which keeps SameSite Lax workable. Decide when deploying.
+
 ## Architecture
 
 ```mermaid
@@ -44,7 +51,7 @@ flowchart TB
 |---|---|---|
 | 1 | Page load | Browser → GitHub Pages |
 | 2 | API request | Browser → Cloudflare edge → tunnel → `cloudflared` → FastAPI → Neon |
-| 3 | Bank connection | Browser → FastAPI `/connections/truelayer/start` → TrueLayer and bank → browser redirect to `api.yourdomain/connections/truelayer/callback` → FastAPI exchanges the code with TrueLayer → tokens stored encrypted in Neon |
+| 3 | Bank connection | Browser → FastAPI `/api/connections/truelayer/start` → TrueLayer and bank → browser redirect to `yourdomain/api/connections/truelayer/callback` → FastAPI exchanges the code with TrueLayer → tokens stored encrypted in Neon |
 | 4 | Data sync | FastAPI → TrueLayer → Neon |
 | 5 | Nightly backup | GitHub Actions → `pg_dump` from Neon → `age` encryption → R2 |
 
@@ -57,7 +64,8 @@ The portfolio page is public; real bank data is not.
 | Route | Data | Access |
 | --- | --- | --- |
 | Demo endpoints | Neon `demo` branch with synthetic or sandbox data | Public, CORS allows the portfolio origin |
-| Private endpoints (connections, real accounts, forecasts) | Neon main branch | Cloudflare Access policy on those paths, plus an application-level session check |
+| Private endpoints (`/api/*`: connections, real accounts, forecasts) | Neon main branch | Cloudflare Access policy on `/api`, plus the app verifying Access's signed token (`app/core/access.py`) |
+| `/api/public/forecast-preview` | the forecast's shape on a 0–1 scale, no amounts | Public (Access Bypass) |
 
 A hidden URL is not access control. Every private endpoint must check authentication even behind Access.
 

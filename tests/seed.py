@@ -17,6 +17,7 @@ async def add_account(
     synced_at: datetime | None = None,
     kind: str = "account",
 ) -> int:
+    """Add a connection with one account and return the account's id."""
     connection = Connection(
         provider="truelayer",
         bank_id=f"ob-{bank.replace(' ', '-')}-{name}",
@@ -44,6 +45,7 @@ async def add_account(
 async def add_balance(
     session: AsyncSession, account_id: int, current: str, as_of: datetime, currency: str = "GBP"
 ) -> None:
+    """Add a balance snapshot for the account."""
     session.add(
         BalanceSnapshot(
             account_id=account_id,
@@ -86,4 +88,5 @@ async def add_transactions(
 
 
 def days(start: datetime, n: int) -> list[datetime]:
+    """`n` consecutive days starting at `start`."""
     return [start + timedelta(days=i) for i in range(n)]

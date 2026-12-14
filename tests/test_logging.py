@@ -4,10 +4,11 @@ import logging
 
 from app.core.logging import RedactQueryString
 
-FILTER = RedactQueryString(frozenset({"/connections/truelayer/callback"}))
+FILTER = RedactQueryString(frozenset({"/api/connections/truelayer/callback"}))
 
 
 def access_record(path: str) -> logging.LogRecord:
+    """A uvicorn access log record for a GET of this path."""
     return logging.LogRecord(
         "uvicorn.access",
         logging.INFO,
@@ -20,13 +21,15 @@ def access_record(path: str) -> logging.LogRecord:
 
 
 def test_callback_query_string_is_redacted():
-    record = access_record("/connections/truelayer/callback?code=secret-code&state=secret-state")
+    record = access_record(
+        "/api/connections/truelayer/callback?code=secret-code&state=secret-state"
+    )
 
     FILTER.filter(record)
 
     message = record.getMessage()
     assert "secret" not in message
-    assert "/connections/truelayer/callback?[redacted]" in message
+    assert "/api/connections/truelayer/callback?[redacted]" in message
 
 
 def test_other_paths_are_left_alone():

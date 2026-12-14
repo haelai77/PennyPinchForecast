@@ -20,6 +20,8 @@ Money = Numeric(19, 4)
 
 
 class Base(DeclarativeBase):
+    """Base class for every table, with consistent constraint and index names."""
+
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 

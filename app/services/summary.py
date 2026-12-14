@@ -24,6 +24,7 @@ def month_bounds(month: date) -> tuple[datetime, datetime]:
 
 
 async def monthly_summary(session: AsyncSession, month: date) -> MonthSummary:
+    """Summarise a month per currency: balances, investments, money in/out, spending by category."""
     since, until = month_bounds(month)
 
     balances: dict[str, Decimal] = defaultdict(Decimal)

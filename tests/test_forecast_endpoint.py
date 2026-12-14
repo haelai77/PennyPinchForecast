@@ -33,7 +33,7 @@ async def seed_rent_and_salary(session, balance: str) -> None:
 async def test_forecast_follows_the_scheduled_payments(client, session):
     await seed_rent_and_salary(session, "1000")
 
-    body = (await client.get("/forecast", params={"days": 31})).json()
+    body = (await client.get("/api/forecast", params={"days": 31})).json()
 
     assert body["as_of"] == "2026-11-30"
     assert len(body["days"]) == 31
@@ -49,7 +49,7 @@ async def test_forecast_follows_the_scheduled_payments(client, session):
 async def test_forecast_warns_when_the_balance_would_go_below_zero(client, session):
     await seed_rent_and_salary(session, "500")
 
-    body = (await client.get("/forecast")).json()
+    body = (await client.get("/api/forecast")).json()
 
     assert body["goes_below_zero"] is True
     assert body["lowest"] == {"day": "2026-12-01", "balance": "-300.00", "low": None, "high": None}
@@ -64,23 +64,23 @@ async def test_the_total_adds_up_every_account(client, session):
     await add_transactions(session, current, (on(11, 2), "-800"))
     await add_transactions(session, savings, (on(11, 2), "800"))
 
-    body = (await client.get("/forecast")).json()
+    body = (await client.get("/api/forecast")).json()
 
     assert body["starting_balance"] == "6000.0000"
 
 
 async def test_the_forecast_is_reused_until_the_next_sync(client, session):
     await seed_rent_and_salary(session, "1000")
-    first = (await client.get("/forecast")).json()
+    first = (await client.get("/api/forecast")).json()
     # A new balance appears without a sync bumping the version: the stored forecast is served.
     account_id = await session.scalar(select(Account.id))
     await add_balance(session, account_id, "400", AS_OF + timedelta(hours=1))
-    assert (await client.get("/forecast")).json() == first
+    assert (await client.get("/api/forecast")).json() == first
 
     await session.execute(update(Connection).values(updated_at=func.now()))  # what a sync does
     await session.commit()
 
-    assert (await client.get("/forecast")).json()["starting_balance"] == "400.0000"
+    assert (await client.get("/api/forecast")).json()["starting_balance"] == "400.0000"
 
 
 @pytest.mark.parametrize(
@@ -89,4 +89,19 @@ async def test_the_forecast_is_reused_until_the_next_sync(client, session):
     ids=["no-synced-data", "days-zero", "days-too-many", "currency-not-a-code"],
 )
 async def test_bad_requests_are_rejected(client, params, status):
-    assert (await client.get("/forecast", params=params)).status_code == status
+    assert (await client.get("/api/forecast", params=params)).status_code == status
+
+
+async def test_the_public_preview_has_the_shape_but_no_amounts(client, session):
+    await seed_rent_and_salary(session, "1000")
+    forecast = (await client.get("/api/forecast")).json()
+
+    preview = (await client.get("/api/public/forecast-preview")).json()
+
+    assert set(preview) == {"start", "rules", "chronos"}
+    line = preview["rules"]["balance"]
+    assert len(line) == len(forecast["days"])
+    assert min(line) == 0 and max(line) == 1  # range here is None, so the line spans the scale
+    # Same ups and downs as the real forecast, on the 0–1 scale.
+    real = [float(d["balance"]) for d in forecast["days"]]
+    assert [round((v - min(real)) / (max(real) - min(real)), 3) for v in real] == line

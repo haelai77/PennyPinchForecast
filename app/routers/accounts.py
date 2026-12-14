@@ -16,6 +16,7 @@ router = APIRouter(tags=["Accounts"])
 async def list_accounts(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[AccountOut]:
+    """List every account with its bank, newest balance and last sync time."""
     rows = await accounts_repo.list_accounts(session)
     return [
         AccountOut(

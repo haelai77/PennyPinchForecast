@@ -53,6 +53,7 @@ def new_test_db_name() -> str:
 
 
 def database_url_for(name: str) -> str:
+    """The test server's URL for the named database, password included."""
     return SERVER_URL.set(database=name).render_as_string(hide_password=False)
 
 
@@ -69,10 +70,15 @@ os.environ.update(
     TOKEN_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     TRUELAYER_CLIENT_ID="test-client-id",
     TRUELAYER_CLIENT_SECRET="test-client-secret",
-    TRUELAYER_REDIRECT_URI="http://test/connections/truelayer/callback",
+    TRUELAYER_REDIRECT_URI="http://test/api/connections/truelayer/callback",
     # Never reach a real Trading 212 account from tests, whatever .env contains.
     TRADING212_API_KEY="",
     TRADING212_API_SECRET="",
+    # Rules forecast only: the real Chronos-2 file is slow to load and isn't ours to test.
+    CHRONOS_MODEL_PATH="/nonexistent/chronos-2.onnx",
+    # Cloudflare Access check off, whatever .env contains; tests/test_access.py turns it on.
+    CF_ACCESS_TEAM_DOMAIN="",
+    CF_ACCESS_AUD="",
 )
 
 from app.core.config import get_settings  # noqa: E402
@@ -93,17 +99,20 @@ for cached in (get_settings, get_fernet, get_engine):
 
 
 def alembic_config(database_url: str = TEST_DB_URL_STR) -> Config:
+    """An Alembic config that migrates the given database."""
     config = Config(str(ROOT / "alembic.ini"))
     config.attributes["database_url"] = database_url  # read by alembic/env.py
     return config
 
 
 def create_database(name: str) -> None:
+    """Create an empty database on the test server."""
     with psycopg.connect(ADMIN_URL_STR, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}"')
 
 
 def drop_database(name: str) -> None:
+    """Drop the database, disconnecting anyone still using it."""
     with psycopg.connect(ADMIN_URL_STR, autocommit=True) as conn:
         conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
@@ -137,6 +146,7 @@ def test_database() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def clean_tables() -> None:
+    """Empty every table and reset ids before each test."""
     engine = create_engine(TEST_DB_URL_STR, poolclass=NullPool)
     with engine.begin() as conn:
         names = ", ".join(t.name for t in Base.metadata.sorted_tables)
@@ -146,11 +156,13 @@ def clean_tables() -> None:
 
 @pytest.fixture
 def anyio_backend() -> str:
+    """Run async tests on asyncio."""
     return "asyncio"
 
 
 @pytest.fixture
 async def session_maker() -> AsyncGenerator[async_sessionmaker[AsyncSession]]:
+    """A session factory on the test database, disposed after the test."""
     # NullPool: each test has its own event loop, so connections must not be reused across tests.
     engine = create_async_engine(TEST_DB_URL_STR, poolclass=NullPool)
     yield async_sessionmaker(engine, expire_on_commit=False)
@@ -161,6 +173,7 @@ async def session_maker() -> AsyncGenerator[async_sessionmaker[AsyncSession]]:
 async def session(
     session_maker: async_sessionmaker[AsyncSession],
 ) -> AsyncGenerator[AsyncSession]:
+    """A database session for the test."""
     async with session_maker() as s:
         yield s
 
@@ -174,6 +187,7 @@ async def http() -> AsyncGenerator[httpx.AsyncClient]:
 
 @pytest.fixture
 def truelayer_auth(http: httpx.AsyncClient) -> TrueLayerAuthClient:
+    """A TrueLayer auth client built from the current settings."""
     return build_truelayer_auth(http, get_settings())
 
 
@@ -184,10 +198,12 @@ async def client(
     """Calls the app in-process. ASGITransport skips the lifespan, so its objects are injected."""
 
     async def override_session() -> AsyncGenerator[AsyncSession]:
+        """Give each request its own session on the test database."""
         async with session_maker() as s:
             yield s
 
     def override_auth(settings: Annotated[Settings, Depends(get_settings)]) -> TrueLayerAuthClient:
+        """Build the auth client from whatever settings the test has set."""
         return build_truelayer_auth(http, settings)  # follows override_settings below
 
     app.dependency_overrides[get_session] = override_session
@@ -204,6 +220,7 @@ def override_settings() -> Iterator[Callable[..., None]]:
     """Call with field=value pairs to change the settings endpoints see in one test."""
 
     def apply(**changes: object) -> None:
+        """Make endpoints see the settings with these fields changed."""
         patched = get_settings().model_copy(update=changes)
         app.dependency_overrides[get_settings] = lambda: patched
 

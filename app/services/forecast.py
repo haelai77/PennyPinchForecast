@@ -1,4 +1,5 @@
-"""The balance forecast: the rules baseline run on the total across all accounts in one currency.
+"""The balance forecast: the rules baseline run on the total across all accounts in one currency,
+and next to it Chronos-2 (a pretrained model) when its model file is installed.
 
 Transfers between your own connected accounts cancel out in the total, so the forecast only
 follows real income and spending. Investment accounts (Trading 212) count as the money moved into
@@ -10,17 +11,26 @@ results are cached until the next sync changes the data.
 
 from datetime import timedelta
 from decimal import Decimal
+from functools import lru_cache
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.forecasting import methods, recurring
+from app.forecasting.chronos import Chronos2
 from app.forecasting.series import AccountHistory, Txn, total_daily_balances
 from app.models import AccountKind
 from app.repositories import accounts as accounts_repo
 from app.repositories import connections as connections_repo
 from app.repositories import forecast_cache as forecast_cache_repo
 from app.repositories import transactions as transactions_repo
-from app.schemas.forecast import ForecastDay, ForecastOut, ScheduledPayment
+from app.schemas.forecast import (
+    ForecastDay,
+    ForecastOut,
+    ForecastPreviewOut,
+    PreviewLine,
+    ScheduledPayment,
+)
 
 DEFAULT_DAYS = 30
 DEFAULT_CURRENCY = "GBP"
@@ -87,6 +97,16 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
         for day in recurring.occurrences(item, as_of, end)
     ]
     lowest = min(points, key=lambda p: p.balance)
+    model = _chronos()
+    chronos = None
+    if model is not None:
+        predicted = model.forecast(txns, balances, forecast, as_of, days)
+        chronos = [
+            ForecastDay(day=as_of + timedelta(days=h), balance=balance, low=low, high=high)
+            for h, (balance, low, high) in enumerate(
+                zip(predicted.median, predicted.low, predicted.high, strict=True), start=1
+            )
+        ]
     return ForecastOut(
         currency=currency,
         as_of=as_of,
@@ -96,6 +116,35 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
         scheduled=sorted(scheduled, key=lambda s: s.day),
         lowest=lowest,
         goes_below_zero=lowest.balance < Decimal(0),
+        chronos=chronos,
+    )
+
+
+def to_preview(forecast: ForecastOut) -> ForecastPreviewOut:
+    """The forecast's shape without its amounts: every value moved onto one shared 0–1 scale."""
+    lines = [forecast.days] + ([forecast.chronos] if forecast.chronos else [])
+    values = [forecast.starting_balance] + [
+        v for line in lines for p in line for v in (p.balance, p.low, p.high) if v is not None
+    ]
+    bottom = min(values)
+    span = (max(values) - bottom) or Decimal(1)  # a flat forecast sits at 0
+
+    def scale(value: Decimal | None) -> float | None:
+        """Where `value` sits between the chart's lowest (0) and highest (1) value."""
+        return None if value is None else round(float((value - bottom) / span), 3)
+
+    def preview(points: list[ForecastDay]) -> PreviewLine:
+        """One forecast line, with its range, on the shared scale."""
+        return PreviewLine(
+            balance=[scale(p.balance) for p in points],
+            low=[scale(p.low) for p in points],
+            high=[scale(p.high) for p in points],
+        )
+
+    return ForecastPreviewOut(
+        start=scale(forecast.starting_balance),
+        rules=preview(forecast.days),
+        chronos=preview(forecast.chronos) if forecast.chronos else None,
     )
 
 
@@ -106,7 +155,8 @@ async def cached_forecast(session: AsyncSession, days: int, currency: str) -> Fo
     if version is None:
         raise NoForecastData(f"No synced {currency} accounts to forecast. Run POST /sync first.")
     stored = await forecast_cache_repo.get_forecast(session, currency, days, version)
-    if stored is not None:
+    # A result stored before the model was installed lacks the Chronos-2 line: compute again.
+    if stored is not None and (stored.get("chronos") is not None or _chronos() is None):
         return ForecastOut.model_validate(stored)
 
     result = await forecast_total(session, days, currency)
@@ -115,6 +165,13 @@ async def cached_forecast(session: AsyncSession, days: int, currency: str) -> Fo
     )
     await session.commit()
     return result
+
+
+@lru_cache(maxsize=1)
+def _chronos() -> Chronos2 | None:
+    """The Chronos-2 model, loaded once per process, or None if its file isn't installed."""
+    path = get_settings().chronos_model_path
+    return Chronos2(path) if path.is_file() else None
 
 
 def _pence(amount: Decimal) -> Decimal:

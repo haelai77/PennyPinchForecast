@@ -1,6 +1,8 @@
 # Project plan
 
-**Updated: 30 October 2026 · Proposed next work, not implemented.**
+**Updated: 14 December 2026.**
+
+> **Build order and status:** A sync ✅ · B read API ✅ · C forecast, Chase, Trading 212 ✅ · D Docker, Chronos-2 ONNX, Cloudflare Tunnel + Access ✅ · **F frontend** (a page in the portfolio site, local API) ⏭️ · CI · E deploy (Oracle + Neon). The sections below are the original October plan.
 
 ## Product goal
 

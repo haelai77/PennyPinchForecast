@@ -26,6 +26,7 @@ class TrueLayerAuthClient:
     def __init__(
         self, http: httpx.AsyncClient, client_id: str, client_secret: str, redirect_uri: str
     ) -> None:
+        """Share the app's HTTP client and keep the app's TrueLayer credentials."""
         self._http = http
         self.client_id = client_id
         self._client_secret = client_secret
@@ -33,6 +34,7 @@ class TrueLayerAuthClient:
 
     @property
     def has_client_secret(self) -> bool:
+        """Whether a client secret is configured (blank does not count)."""
         return bool(self._client_secret.strip())
 
     def authorize_url(self, state: str, provider_id: str | None = None) -> str:
@@ -77,6 +79,7 @@ class TrueLayerAuthClient:
     async def _request_tokens(
         self, form: dict[str, str], *, sensitive: str, action: str
     ) -> TrueLayerTokens:
+        """POST to the token endpoint and parse the tokens, keeping secrets out of error logs."""
         secrets = (sensitive, self._client_secret)
         return await request_json(
             self._http,

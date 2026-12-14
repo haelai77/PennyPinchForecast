@@ -26,9 +26,9 @@ from app.services.sync import SyncStatus
 
 router = APIRouter(prefix="/connections", tags=["Connections"])
 
-CALLBACK_PATH = "/connections/truelayer/callback"
+CALLBACK_PATH = "/api/connections/truelayer/callback"  # full path: the app mounts this under /api
 STATE_COOKIE = "truelayer_oauth_state"
-STATE_COOKIE_PATH = "/connections/truelayer"  # sent to /start and /callback only
+STATE_COOKIE_PATH = "/api/connections/truelayer"  # sent to /start and /callback only
 
 
 class SupportedBank(StrEnum):
@@ -143,5 +143,6 @@ def _callback_result(message: str, status_code: int) -> JSONResponse:
 
 
 def _no_cache(response: JSONResponse | RedirectResponse) -> None:
+    """Stop browsers caching the response or sending its URL on as a referer."""
     response.headers["Cache-Control"] = "no-store"  # don't cache redirects or results
     response.headers["Referrer-Policy"] = "no-referrer"  # don't forward these URLs as referer

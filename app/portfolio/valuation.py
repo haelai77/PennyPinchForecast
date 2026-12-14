@@ -15,6 +15,8 @@ from app.portfolio.ledger import Holdings
 
 @dataclass(frozen=True)
 class DailyValue:
+    """An investment account's value at the end of one day."""
+
     day: date
     value: Decimal  # cash plus holdings at that day's prices, in pounds
     cash: Decimal

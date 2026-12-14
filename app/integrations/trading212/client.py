@@ -28,6 +28,7 @@ class Trading212Client:
     def __init__(
         self, http: httpx.AsyncClient, api_key: str, api_secret: str, base_url: str = LIVE_URL
     ) -> None:
+        """Share the app's HTTP client and sign every request with the API key and secret."""
         self._http = http
         self._auth = httpx.BasicAuth(api_key, api_secret)
         self._base_url = base_url

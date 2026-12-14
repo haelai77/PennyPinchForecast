@@ -6,9 +6,10 @@ The lifespan creates the shared HTTP client and TrueLayer auth client, and close
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.core.access import require_access
 from app.core.config import get_settings
 from app.core.crypto import get_fernet
 from app.core.db import dispose_engine
@@ -18,6 +19,7 @@ from app.integrations.truelayer import TrueLayerError, TrueLayerUnavailable
 from app.routers.accounts import router as accounts_router
 from app.routers.connections import CALLBACK_PATH
 from app.routers.connections import router as connections_router
+from app.routers.forecast import public_router as forecast_public_router
 from app.routers.forecast import router as forecast_router
 from app.routers.portfolio import router as portfolio_router
 from app.routers.summary import router as summary_router
@@ -28,6 +30,7 @@ from app.services.tokens import ReconnectRequired
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    """Check the encryption key and open the shared HTTP client; at shutdown close it and the DB."""
     get_fernet()  # runs at start up: fail now if TOKEN_ENCRYPTION_KEY is missing or invalid
     # One HTTP connection pool for the whole app, shared by every TrueLayer client.
     async with new_http_client() as http:
@@ -39,34 +42,48 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 async def _reconnect_required(request: Request, exc: Exception) -> JSONResponse:
+    """Answer 409 and tell the user to reconnect the bank."""
     return JSONResponse({"message": f"{exc} Reconnect the bank."}, status_code=409)
 
 
 async def _truelayer_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    """Answer 503: TrueLayer or the bank could not be reached."""
     return JSONResponse({"message": "TrueLayer is unavailable. Try again later."}, status_code=503)
 
 
 async def _truelayer_error(request: Request, exc: Exception) -> JSONResponse:
+    """Answer 502: TrueLayer replied with something unexpected."""
     return JSONResponse(
         {"message": "TrueLayer returned an error. Try again later."}, status_code=502
     )
 
 
 async def health() -> dict[str, str]:
+    """Report that the app is up."""
     return {"status": "ok"}
 
 
 def create_app() -> FastAPI:
-    """Build the FastAPI app: routers, error handlers and log redaction."""
+    """Build the FastAPI app: routers, error handlers and log redaction.
+
+    Everything with data is under /api and needs a Cloudflare Access token. /api/public holds what
+    logged-out visitors may see, and /health stays open for Docker's health check.
+    """
     settings = get_settings()
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
-    app.include_router(connections_router)
-    app.include_router(sync_router)
-    app.include_router(accounts_router)
-    app.include_router(transactions_router)
-    app.include_router(summary_router)
-    app.include_router(forecast_router)
-    app.include_router(portfolio_router)
+    protected = APIRouter(prefix="/api", dependencies=[Depends(require_access)])
+    for router in (
+        connections_router,
+        sync_router,
+        accounts_router,
+        transactions_router,
+        summary_router,
+        forecast_router,
+        portfolio_router,
+    ):
+        protected.include_router(router)
+    app.include_router(protected)
+    app.include_router(forecast_public_router, prefix="/api/public")
     app.add_api_route("/health", health, methods=["GET"])
     # Errors any endpoint can raise while using a bank connection.
     app.add_exception_handler(ReconnectRequired, _reconnect_required)

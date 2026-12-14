@@ -12,10 +12,11 @@ NOV = datetime(2026, 11, 1, 9, tzinfo=UTC)
 
 
 async def all_pages(client, **params) -> list[list[int]]:
+    """Follow cursors through every page and return each page's transaction ids."""
     pages, cursor = [], None
     while True:
         query = {**params, **({"cursor": cursor} if cursor else {})}
-        body = (await client.get("/transactions", params=query)).json()
+        body = (await client.get("/api/transactions", params=query)).json()
         pages.append([t["id"] for t in body["items"]])
         cursor = body["next_cursor"]
         if cursor is None:
@@ -26,7 +27,7 @@ async def test_newest_first(client, session):
     account = await add_account(session)
     old, new = await add_transactions(session, account, (NOV, "-1"), (NOV.replace(day=20), "-2"))
 
-    body = (await client.get("/transactions")).json()
+    body = (await client.get("/api/transactions")).json()
 
     assert [t["id"] for t in body["items"]] == [new, old]
     assert body["items"][0]["amount"] == "-2.0000"
@@ -64,7 +65,7 @@ async def test_filters(client, session, params, expected):
     [pending] = await add_transactions(session, account, (NOV.replace(day=6), "-7"), pending=True)
     names = {**{i: str(n) for n, i in enumerate(booked, 1)}, pending: "pending"}
 
-    body = (await client.get("/transactions", params={"account_id": account, **params})).json()
+    body = (await client.get("/api/transactions", params={"account_id": account, **params})).json()
 
     assert sorted(names[t["id"]] for t in body["items"]) == expected
 
@@ -81,6 +82,6 @@ async def test_filters(client, session, params, expected):
     ids=["unknown-account", "from-after-to", "bad-cursor", "limit-too-big", "limit-zero"],
 )
 async def test_bad_requests_are_rejected(client, params, status):
-    response = await client.get("/transactions", params=params)
+    response = await client.get("/api/transactions", params=params)
 
     assert response.status_code == status
