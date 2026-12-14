@@ -6,6 +6,13 @@ The backend runs on an Oracle Always Free VM, and the database is Neon Postgres.
 
 This replaces the laptop hosting described in [research/03-hosting-and-dns.md](../research/03-hosting-and-dns.md). The tunnel and identity-gate ideas from that document still apply.
 
+## Status after phase D (14 December 2026)
+
+- **Built and running locally:** the API image, the `tunnel` service and a Cloudflare Access application on `pennypinch.leo-j-lai.dev`. All of `/api` needs an Access login, and the API also verifies Access's signed token (`app/core/access.py`). One public path override, `/api/public/*`, serves the forecast preview.
+- **Demo mode was dropped.** Logged-out visitors get `/api/public/forecast-preview`: the real forecast's shape on a 0–1 scale, with no amounts.
+- **Order from here:** frontend (a new page in the portfolio site, built against the local API with no tunnel), then CI, then this deployment.
+- **Open question for deploy:** the portfolio page and the API are on different origins. Logged-in calls need the Access cookie sent cross-origin (`credentials: "include"`), CORS for the portfolio origin on both Access and the API, and a SameSite setting that allows it. If the portfolio is served from `leo-j-lai.dev`, the two are the same *site*, which keeps SameSite Lax workable. Decide when deploying.
+
 ## Architecture
 
 ```mermaid
