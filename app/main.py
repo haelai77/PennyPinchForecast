@@ -1,8 +1,10 @@
 """App entry point: `create_app()` wires routers, error handlers, log redaction and lifespan.
 
-The lifespan creates the shared HTTP client and TrueLayer auth client, and closes them at shutdown.
+The lifespan creates the shared HTTP client and TrueLayer auth client, loads the forecast model and
+starts the background sync, and closes it all at shutdown.
 """
 
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -12,9 +14,9 @@ from fastapi.responses import JSONResponse
 from app.core.access import require_access
 from app.core.config import get_settings
 from app.core.crypto import get_fernet
-from app.core.db import dispose_engine
+from app.core.db import dispose_engine, get_sessionmaker
 from app.core.logging import redact_query_strings
-from app.dependencies import build_truelayer_auth, new_http_client
+from app.dependencies import build_truelayer_auth, get_trading212_client, new_http_client
 from app.integrations.truelayer import TrueLayerError, TrueLayerUnavailable
 from app.routers.accounts import router as accounts_router
 from app.routers.connections import CALLBACK_PATH
@@ -27,18 +29,32 @@ from app.routers.session import router as session_router
 from app.routers.summary import router as summary_router
 from app.routers.sync import router as sync_router
 from app.routers.transactions import router as transactions_router
+from app.services.forecast import get_chronos
+from app.services.schedule import sync_forever
 from app.services.tokens import ReconnectRequired
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Check the encryption key and open the shared HTTP client; at shutdown close it and the DB."""
+    """Check the encryption key, load the model, open the shared HTTP client and start the
+    background sync if it's on; at shutdown stop it and close the client and the DB."""
+    settings = get_settings()
     get_fernet()  # runs at start up: fail now if TOKEN_ENCRYPTION_KEY is missing or invalid
+    get_chronos()  # kept in memory, so the first forecast is quick and the VM never looks idle
     # One HTTP connection pool for the whole app, shared by every TrueLayer client.
     async with new_http_client() as http:
         app.state.http = http
-        app.state.truelayer_auth = build_truelayer_auth(http, get_settings())
+        app.state.truelayer_auth = build_truelayer_auth(http, settings)
+        sync_task = None
+        if settings.auto_sync:
+            trading212 = get_trading212_client(http, settings)
+            sync_task = asyncio.create_task(
+                sync_forever(get_sessionmaker(), app.state.truelayer_auth, http, trading212)
+            )
         yield
+        if sync_task is not None:
+            sync_task.cancel()
+            await asyncio.gather(sync_task, return_exceptions=True)
     # Shutdown: the HTTP client is closed by `async with`; then close the database pool.
     await dispose_engine()
 

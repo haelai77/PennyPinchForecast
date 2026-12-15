@@ -12,6 +12,7 @@ Computing it takes a second or two (most of it is replaying past forecasts for t
 results are cached until the next sync changes the data.
 """
 
+import logging
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -37,6 +38,8 @@ from app.schemas.forecast import (
     PreviewLine,
     ScheduledPayment,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_DAYS = 30
 DEFAULT_CURRENCY = "GBP"
@@ -166,7 +169,7 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
         for day, item in forecast.payments
     ]
     lowest = min(points, key=lambda p: p.balance)
-    model = _chronos()
+    model = get_chronos()
     chronos = None
     if model is not None:
         predicted = model.forecast(txns, balances, forecast, as_of, days)
@@ -247,7 +250,7 @@ async def cached_forecast(session: AsyncSession, days: int, currency: str) -> Fo
     if (
         stored is not None
         and stored.get("format") == CACHE_FORMAT
-        and (stored.get("chronos") is not None or _chronos() is None)
+        and (stored.get("chronos") is not None or get_chronos() is None)
     ):
         return _with_sync_time(
             ForecastOut.model_validate(stored), await connections_repo.last_sync(session)
@@ -261,13 +264,25 @@ async def cached_forecast(session: AsyncSession, days: int, currency: str) -> Fo
     return _with_sync_time(result, await connections_repo.last_sync(session))
 
 
+async def refresh_forecast(session: AsyncSession) -> None:
+    """Recompute the cached default forecast after a sync. The synced data is already committed,
+    so a failure here is logged rather than failing the sync; GET /forecast will retry it."""
+    try:
+        await cached_forecast(session, DEFAULT_DAYS, DEFAULT_CURRENCY)
+    except NoForecastData:
+        pass  # nothing synced in that currency yet
+    except Exception:
+        await session.rollback()
+        logger.exception("Refreshing the cached forecast after a sync failed")
+
+
 def _with_sync_time(forecast: ForecastOut, synced_at: datetime | None) -> ForecastOut:
     """The forecast with the last sync time, read fresh rather than from the cache."""
     return forecast.model_copy(update={"synced_at": synced_at})
 
 
 @lru_cache(maxsize=1)
-def _chronos() -> Chronos2 | None:
+def get_chronos() -> Chronos2 | None:
     """The Chronos-2 model, loaded once per process, or None if its file isn't installed."""
     path = get_settings().chronos_model_path
     return Chronos2(path) if path.is_file() else None

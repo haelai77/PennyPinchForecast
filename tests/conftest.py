@@ -76,6 +76,8 @@ os.environ.update(
     TRADING212_API_SECRET="",
     # Rules forecast only: the real Chronos-2 file is slow to load and isn't ours to test.
     CHRONOS_MODEL_PATH="/nonexistent/chronos-2.onnx",
+    # Never start the background sync in tests, whatever .env contains.
+    AUTO_SYNC="false",
     # Cloudflare Access check off, whatever .env contains; tests/test_access.py turns it on.
     CF_ACCESS_TEAM_DOMAIN="",
     CF_ACCESS_AUD="",

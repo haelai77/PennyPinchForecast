@@ -27,10 +27,18 @@ ACCOUNTS_URL = f"{DATA_API_URL}/accounts"
 class TrueLayerDataClient:
     """Reads bank data for one connection."""
 
-    def __init__(self, http: httpx.AsyncClient, access_token: str) -> None:
-        """Share the app's HTTP client and authorise each request with the connection's token."""
+    def __init__(
+        self, http: httpx.AsyncClient, access_token: str, user_ip: str | None = None
+    ) -> None:
+        """Share the app's HTTP client and authorise each request with the connection's token.
+
+        `user_ip` tells the bank the user is there, so its limit on background reads doesn't
+        apply. Only pass it when the user really started the request.
+        """
         self._http = http
         self._headers = {"Authorization": f"Bearer {access_token}"}
+        if user_ip:
+            self._headers["X-PSU-IP"] = user_ip
 
     async def me(self) -> ConnectionMetadata:
         """Which bank the token belongs to and when its consent expires."""

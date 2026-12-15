@@ -92,10 +92,14 @@ async def sync_all(
     auth: TrueLayerAuthClient,
     http: httpx.AsyncClient,
     *,
+    user_ip: str | None = None,
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
     now: datetime | None = None,
 ) -> list[SyncResult]:
-    """Sync every connected bank. One bank failing doesn't stop the others."""
+    """Sync every connected bank. One bank failing doesn't stop the others.
+
+    `user_ip` is the user's address when they asked for this sync; None for a background sync.
+    """
     # Only open-banking connections: Trading 212 has its own sync (services/trading212.py).
     connections = await connections_repo.list_connections(session, Provider.TRUELAYER)
     ids = [(c.id, c.bank_name or c.bank_id) for c in connections]
@@ -103,7 +107,14 @@ async def sync_all(
 
     return [
         await try_sync_connection(
-            session, connection_id, bank, auth, http, sessionmaker=sessionmaker, now=now
+            session,
+            connection_id,
+            bank,
+            auth,
+            http,
+            user_ip=user_ip,
+            sessionmaker=sessionmaker,
+            now=now,
         )
         for connection_id, bank in ids
     ]
@@ -117,6 +128,7 @@ async def try_sync_connection(
     http: httpx.AsyncClient,
     *,
     full_history: bool = False,
+    user_ip: str | None = None,
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
     now: datetime | None = None,
 ) -> SyncResult:
@@ -128,6 +140,7 @@ async def try_sync_connection(
             auth,
             http,
             full_history=full_history,
+            user_ip=user_ip,
             sessionmaker=sessionmaker,
             now=now,
         )
@@ -149,6 +162,7 @@ async def sync_connection(
     http: httpx.AsyncClient,
     *,
     full_history: bool = False,
+    user_ip: str | None = None,
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
     now: datetime | None = None,
 ) -> SyncResult:
@@ -175,7 +189,7 @@ async def sync_connection(
     token = await get_valid_access_token(connection, auth, sessionmaker=sessionmaker, now=now)
     try:
         since = now - FULL_HISTORY if full_history else None
-        fetched = await _fetch(TrueLayerDataClient(http, token), newest, now, since, known)
+        fetched = await _fetch(TrueLayerDataClient(http, token, user_ip), newest, now, since, known)
     except TrueLayerRejected as exc:
         if exc.status_code in RECONNECT_STATUSES:
             raise ReconnectRequired(f"TrueLayer no longer gives access to {bank}.") from exc

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     trading212_base_url: str = "https://live.trading212.com"
     # Chronos-2 ONNX model (scripts/download_chronos.py). Missing file: rules forecast only.
     chronos_model_path: Path = Path(__file__).resolve().parents[2] / "models" / "chronos-2.onnx"
+    # Sync in the background (app/services/schedule.py). Only for the live server: two copies of
+    # the app syncing would double the bank requests.
+    auto_sync: bool = False
     # Cloudflare Access: the team domain (e.g. pennypinch.cloudflareaccess.com, no https://) and
     # the application's AUD tag. Both empty: no check (local development). See app/core/access.py.
     cf_access_team_domain: str = ""

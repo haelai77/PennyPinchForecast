@@ -435,6 +435,18 @@ async def test_failure_part_way_writes_nothing(
 
 
 @respx.mock
+async def test_a_sync_the_user_asked_for_tells_the_bank_their_ip(client, session_maker):
+    now = datetime.now(UTC)
+    routes = mock_bank(balance_at=now.isoformat())
+    await make_connection(session_maker, expires_at=now + timedelta(hours=1))
+
+    await client.post("/api/sync", headers={"CF-Connecting-IP": "203.0.113.42"})
+
+    for route in routes.values():
+        assert route.calls.last.request.headers["X-PSU-IP"] == "203.0.113.42"
+
+
+@respx.mock
 async def test_sync_endpoint_reports_each_bank(client, session_maker):
     now = datetime.now(UTC)
     mock_bank(booked=[tx("b1", "-1")], balance_at=now.isoformat())
