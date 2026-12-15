@@ -9,6 +9,10 @@ A personal finance backend that syncs my UK bank accounts and investments, and f
 - **Values investments** at market price, from a rebuilt day-by-day history of the Trading 212 portfolio.
 - **Serves** a small JSON API for the PennyPinch page on my portfolio site, behind Cloudflare Access. Visitors who aren't logged in get a preview with every amount, name and date removed.
 
+[![The balance so far, then 30 days forecast by the rules engine and Chronos-2, each with a shaded 80% range. Amounts are blurred.](docs/forecast.png)](https://leo-j-lai.dev/pennypinch)
+
+*The [live page](https://leo-j-lai.dev/pennypinch), with amounts hidden.*
+
 ## How it fits together
 
 ```mermaid
