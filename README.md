@@ -1,44 +1,96 @@
-# PennyPinchForcast
+# PennyPinch
 
-A personal finance tracker built with FastAPI. Bank connections through TrueLayer are stored in PostgreSQL with encrypted tokens; account sync, forecasting and the frontend are next.
+[![CI](https://github.com/haelai77/PennyPinchForecast/actions/workflows/ci.yml/badge.svg)](https://github.com/haelai77/PennyPinchForecast/actions/workflows/ci.yml)
 
-| File / directory | Purpose |
+A personal finance backend that syncs my UK bank accounts and investments, and forecasts my net worth 30 days ahead, with a rules engine and Amazon's Chronos-2 model side by side.
+
+- **Syncs** first direct and Chase through TrueLayer open banking, and Trading 212 through its API.
+- **Forecasts** each day's total: recurring payments on their real dates plus everyday spending, with an 80% range, next to Chronos-2's own forecast.
+- **Values investments** at market price, from a rebuilt day-by-day history of the Trading 212 portfolio.
+- **Serves** a small JSON API for the PennyPinch page on my portfolio site, behind Cloudflare Access. Visitors who aren't logged in get a preview with every amount, name and date removed.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    Banks[first direct, Chase] -->|TrueLayer| API
+    T212[Trading 212] --> API
+    API[FastAPI + Chronos-2] <--> DB[(Postgres)]
+    Page[Portfolio page] -->|Cloudflare Access| Tunnel[Cloudflare Tunnel] --> API
+```
+
+The API never opens an inbound port: `cloudflared` dials out to Cloudflare, and Cloudflare Access handles the login. The app checks Access's signed token on every `/api` route, so nothing reaches it unauthenticated except `/api/public/*` and `/health`.
+
+## Stack
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| API | FastAPI, Pydantic, Python 3.12 | Typed requests and responses, async throughout |
+| Data | PostgreSQL 18, SQLAlchemy 2 (async), Alembic, psycopg 3 | Bank tokens encrypted at rest (Fernet) |
+| Bank data | TrueLayer Data API (OAuth 2.0) | first direct and Chase; tokens refresh themselves, reconnects are flagged |
+| Investments | Trading 212 API, Yahoo Finance prices, Frankfurter exchange rates, OpenFIGI | Rebuilds the portfolio's value in pounds for every past day |
+| Forecasting | Rules engine (numpy) and Chronos-2 on ONNX Runtime | Chronos runs on CPU with no PyTorch, in about 290 MB of packages |
+| Access | Cloudflare Tunnel and Access, PyJWT | No open ports and no login code of our own |
+| Tooling | uv, ruff, pytest, respx, Docker | Tests run against a throwaway Postgres and never touch a real bank |
+| CI | GitHub Actions | Lint and test on every push; on `main`, the arm64 image to `ghcr.io/haelai77/pennypinch-api` |
+
+## The forecast
+
+The **rules engine** finds payments on a schedule (monthly within a few days, or at a steady interval), projects them onto their next dates, moves weekend paydays to the Friday before, and adds the everyday spending rate. Its 80% range comes from how far its own past forecasts were off.
+
+**Chronos-2** reads the last 512 days of the total balance, with the rules' schedule and payday as known-future inputs, and gives a median and 10th–90th percentile range.
+
+Both were chosen by backtest: a 30-day forecast from every week since mid-2022, scored against what actually happened. The rules engine beat naive, drift and TimesFM 3. The results and the method are in [app/forecasting](app/forecasting/README.md#why-this-forecast).
+
+## API
+
+Every route is under `/api` and needs Cloudflare Access, except the public preview.
+
+| Route | What it does |
 | --- | --- |
-| `pyproject.toml` | Project metadata, supported Python version and dependencies. |
-| `uv.lock` | Exact dependency versions for repeatable installs. |
-| `.env` | Local credentials and configuration; ignored by Git. |
-| `.env.example` | Configuration template containing no credentials. |
-| `.gitignore` | Excludes secrets, financial data and generated files. |
-| [app/](app/README.md) | FastAPI application code. |
-| [alembic/](docs/database/README.md#schema-migrations) | Database migrations. |
-| `tests/` | Automated tests (pytest). |
-| [docs/](docs/README.md) | Research, plans and the bank connection flow. |
+| `GET /api/forecast` | The daily forecast, its recurring payments, lowest point, Chronos-2 line and up to a year of history. Cached until the next sync. |
+| `GET /api/accounts`, `/api/transactions`, `/api/summary` | Accounts with balances, paged transactions, and a monthly summary by category |
+| `POST /api/sync` | Syncs every bank and Trading 212, then refreshes the forecast |
+| `POST /api/portfolio/rebuild` | Rebuilds Trading 212's daily value history |
+| `GET /api/connections/truelayer/start` | Connects a bank through TrueLayer |
+| `POST /api/reveal` | Checks the PIN that shows real amounts on the page |
+| `GET /api/public/preview` | Open to everyone: the forecast's shape on a 0–1 scale, account shares and payment timing, with no amounts, names or dates |
 
-## Run locally
+Details of each route are in [app/routers](app/routers/README.md). With the API running, interactive docs are at `/docs`.
 
-Fill in `.env` using `.env.example` as a guide, then:
+## Run it locally
+
+Needs [uv](https://docs.astral.sh/uv/) and Docker. Copy `.env.example` to `.env` and fill it in, then:
 
 ```bash
 uv sync
 docker compose up -d db
 uv run alembic upgrade head
-uv run python -m scripts.download_chronos   # optional: the Chronos-2 forecast line, ~480 MB
+uv run python -m scripts.download_chronos   # optional: Chronos-2, about 480 MB
 uv run fastapi dev app/main.py
 ```
 
-Open [API docs](http://localhost:8000/docs) or the [health check](http://localhost:8000/health).
+Then open the [API docs](http://localhost:8000/docs) or the [health check](http://localhost:8000/health).
 
-### Run with Docker
+Tests, lint and format:
+
+```bash
+uv run pytest
+uv run ruff check .
+uv run ruff format .
+```
+
+Each test run builds its own throwaway database with the real migrations and drops it afterwards. The tests refuse to run against a non-local server unless `ALLOW_REMOTE_TEST_DB=1`.
+
+## Run it in Docker
 
 ```bash
 docker compose up -d --build
 ```
 
-This runs the database and the API image (`Dockerfile`). The image holds the app, the migrations and the Chronos-2 model, which is downloaded and checked against its SHA-256 at build time. On start, the container upgrades the database to the latest migration, then serves on `127.0.0.1:8000`, as a non-root user. The image is about 900 MB, mostly the model (480 MB) and the Python packages (290 MB, with no PyTorch). It builds for `amd64` and `arm64` (`docker buildx build --platform linux/arm64 .`); both give identical forecasts.
+This starts Postgres and the API image. The image holds the app, the migrations and the Chronos-2 model, downloaded at build time and checked against its SHA-256. It runs as a non-root user, upgrades the database on start and serves on `127.0.0.1:8000`. It builds for `amd64` and `arm64`; CI publishes the arm64 one.
 
-### Put it online (Cloudflare Tunnel and Access)
-
-The API has no login of its own; Cloudflare Access provides it. Every `/api` route checks the signed token Access adds to each request, once `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` are set. `/api/public/*` and `/health` stay open.
+To put it online through Cloudflare:
 
 1. In Zero Trust, create a tunnel and put its token in `.env` as `TUNNEL_TOKEN`.
 2. Create Access applications on your hostname: **Allow** your email on `/api` and `/docs`, and **Bypass** on `/api/public`.
@@ -49,20 +101,16 @@ The API has no login of its own; Cloudflare Access provides it. Every `/api` rou
 docker compose --profile tunnel up -d
 ```
 
-Run the tests. Each run creates its own throwaway `pennypinch_test_<timestamp>_<random>` database on the local server, builds it with the Alembic migrations and drops it afterwards (leftovers from killed runs are removed after an hour); they refuse to run against a non-local server unless `ALLOW_REMOTE_TEST_DB=1`:
+## Project layout
 
-```bash
-uv run pytest
-```
+| Path | What's there |
+| --- | --- |
+| [app/](app/README.md) | The application, split by layer: routers, schemas, services, repositories, models, plus forecasting, portfolio maths and the TrueLayer, Trading 212 and market-data clients |
+| [alembic/](docs/database/README.md#schema-migrations) | Database migrations |
+| `tests/` | pytest suite; external services are faked with respx |
+| `scripts/` | Downloading Chronos-2, and the forecast backtest |
+| [docs/](docs/README.md) | Research, plans, the bank connection flow and the deployment architecture |
 
-Lint and format:
+## Status
 
-```bash
-uv run ruff check .
-```
-
-```bash
-uv run ruff format .
-```
-
-Remote deployment (phase E) is not set up yet.
+Built: bank and Trading 212 sync, the read API, both forecasts, the Docker image, Cloudflare Tunnel and Access, the public preview, and CI. Next: hosting on an Oracle Cloud VM with a Neon Postgres database, as planned in the [deployment architecture](docs/plans/03-deployment-architecture.md).
