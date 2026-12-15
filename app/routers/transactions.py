@@ -1,4 +1,4 @@
-"""GET /transactions: newest first, filtered and paged with an opaque cursor."""
+"""GET /transactions: newest first, filtered, and paged by an opaque cursor or a page number."""
 
 import base64
 import binascii
@@ -27,27 +27,35 @@ async def list_transactions(
     include_pending: bool = True,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 50,
     cursor: str | None = None,
+    page: Annotated[int | None, Query(ge=1, description="1-based; instead of cursor")] = None,
 ) -> TransactionPage:
     """List transactions newest first, one page at a time; 404 for an unknown account."""
     if since and until and since > until:
         raise HTTPException(422, "'from' must be on or before 'to'.")
+    if cursor and page:
+        raise HTTPException(422, "Pass either 'cursor' or 'page', not both.")
     if account_id is not None and not await accounts_repo.account_exists(session, account_id):
         raise HTTPException(404, f"No account with id {account_id}.")
 
-    # One extra row tells us whether another page exists.
-    rows = await transactions_repo.list_transactions(
-        session,
-        limit=limit + 1,
+    where = transactions_repo.TransactionFilter(
         account_id=account_id,
         since=_start_of(since) if since else None,
         until=_start_of(until + timedelta(days=1)) if until else None,
         include_pending=include_pending,
-        before=_decode_cursor(cursor) if cursor else None,
     )
-    page, more = rows[:limit], len(rows) > limit
+    # One extra row tells us whether another page exists.
+    rows = await transactions_repo.list_transactions(
+        session,
+        limit=limit + 1,
+        where=where,
+        before=_decode_cursor(cursor) if cursor else None,
+        offset=(page - 1) * limit if page else 0,
+    )
+    items, more = rows[:limit], len(rows) > limit
     return TransactionPage(
-        items=[TransactionOut.model_validate(t) for t in page],
-        next_cursor=_encode_cursor(page[-1].booked_at, page[-1].id) if more else None,
+        items=[TransactionOut.model_validate(t) for t in items],
+        next_cursor=_encode_cursor(items[-1].booked_at, items[-1].id) if more else None,
+        total=await transactions_repo.count_transactions(session, where),
     )
 
 

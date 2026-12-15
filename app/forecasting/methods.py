@@ -48,6 +48,7 @@ class BaselineForecast:
     everyday_per_day: Decimal  # net flow of non-recurring transactions per day
     items: list[recurring.Recurring]
     scheduled: dict[date, Decimal]  # projected recurring flow per day
+    payments: list[tuple[date, recurring.Recurring]]  # each projected payment, on its moved day
 
 
 def baseline(txns: Sequence[Txn], balance: Decimal, as_of: date, horizon: int) -> BaselineForecast:
@@ -59,18 +60,21 @@ def baseline(txns: Sequence[Txn], balance: Decimal, as_of: date, horizon: int) -
     everyday = _everyday_rate(everything_else, as_of)
 
     end = as_of + timedelta(days=horizon)
-    scheduled: dict[date, Decimal] = {}
+    payments = []
     for item in items:
         for day in recurring.occurrences(item, as_of, end):
             if item.incoming:
                 day = _previous_weekday(day, not_before=as_of + timedelta(days=1))
-            scheduled[day] = scheduled.get(day, Decimal(0)) + item.amount
+            payments.append((day, item))
+    scheduled: dict[date, Decimal] = {}
+    for day, item in payments:
+        scheduled[day] = scheduled.get(day, Decimal(0)) + item.amount
 
     path, running = [], balance
     for h in range(1, horizon + 1):
         running += everyday + scheduled.get(as_of + timedelta(days=h), Decimal(0))
         path.append(running)
-    return BaselineForecast(path, everyday, items, scheduled)
+    return BaselineForecast(path, everyday, items, scheduled, payments)
 
 
 def error_band(

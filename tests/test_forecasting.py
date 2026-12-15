@@ -191,9 +191,11 @@ def test_weekend_paydays_land_on_the_friday_before():
         for t in pay
     ]
 
-    scheduled = methods.baseline(pay, D("0"), oct_31, 30).scheduled
+    forecast = methods.baseline(pay, D("0"), oct_31, 30)
 
-    assert scheduled == {date(2026, 11, 27): D("2000")}  # 28 Nov 2026 is a Saturday
+    assert forecast.scheduled == {date(2026, 11, 27): D("2000")}  # 28 Nov 2026 is a Saturday
+    # Each payment is listed on that same moved day, so markers line up with the step.
+    assert [day for day, _ in forecast.payments] == [date(2026, 11, 27)]
 
 
 def test_drift_continues_the_average_daily_change():

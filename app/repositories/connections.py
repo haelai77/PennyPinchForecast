@@ -9,7 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Connection
+from app.models import Account, Connection
 
 
 async def upsert_connection(
@@ -89,6 +89,20 @@ async def mark_synced(session: AsyncSession, connection_id: int, synced_at: date
         .where(Connection.id == connection_id)
         .values(last_synced_at=synced_at, updated_at=func.now())
     )
+
+
+async def mark_changed(session: AsyncSession, account_id: int) -> None:
+    """Record that an account's data changed outside a sync (a portfolio rebuild), so the cached
+    forecast, versioned by latest_change, is computed afresh."""
+    owner = select(Account.connection_id).where(Account.id == account_id).scalar_subquery()
+    await session.execute(
+        update(Connection).where(Connection.id == owner).values(updated_at=func.now())
+    )
+
+
+async def last_sync(session: AsyncSession) -> datetime | None:
+    """When any connection last synced successfully, or None before the first sync."""
+    return await session.scalar(select(func.max(Connection.last_synced_at)))
 
 
 async def latest_change(session: AsyncSession) -> datetime | None:

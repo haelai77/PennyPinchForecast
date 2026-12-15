@@ -1,9 +1,10 @@
 """Typed application settings, read from environment variables and the repo-root .env file."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,6 +35,18 @@ class Settings(BaseSettings):
     # the application's AUD tag. Both empty: no check (local development). See app/core/access.py.
     cf_access_team_domain: str = ""
     cf_access_aud: str = ""
+    # The PIN that shows real amounts on the PennyPinch page (POST /api/reveal). Empty: never.
+    reveal_pin: SecretStr = SecretStr("")
+    # Where GET /api/login may send the browser back to (no open redirect). JSON list in .env.
+    frontend_origins: list[str] = ["http://localhost:5173", "https://leo-j-lai.dev"]
+
+    @field_validator("reveal_pin")
+    @classmethod
+    def _pin_is_4_to_8_digits(cls, pin: SecretStr) -> SecretStr:
+        """Fail at start-up on a PIN no one could type (POST /reveal only takes 4–8 digits)."""
+        if pin.get_secret_value() and not re.fullmatch(r"\d{4,8}", pin.get_secret_value()):
+            raise ValueError("REVEAL_PIN must be 4 to 8 digits")
+        return pin
 
 
 @lru_cache

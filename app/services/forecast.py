@@ -2,38 +2,46 @@
 and next to it Chronos-2 (a pretrained model) when its model file is installed.
 
 Transfers between your own connected accounts cancel out in the total, so the forecast only
-follows real income and spending. Investment accounts (Trading 212) count as the money moved into
-them, not their market value, so share prices don't move a cash forecast.
+follows real income and spending. The forecast shows net worth: every account at what it's worth,
+Trading 212 at market value. The maths runs on cash (Trading 212 as the money moved into it, so
+share prices don't add noise), then the investments' gain over what was paid in is added on top:
+each past day's real gain, and today's gain held flat into the future, since prices can't be
+predicted.
 
 Computing it takes a second or two (most of it is replaying past forecasts for the range), so
 results are cached until the next sync changes the data.
 """
 
-from datetime import timedelta
+from collections import defaultdict
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import lru_cache
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.forecasting import methods, recurring
+from app.forecasting import methods
 from app.forecasting.chronos import Chronos2
-from app.forecasting.series import AccountHistory, Txn, total_daily_balances
+from app.forecasting.series import AccountHistory, Txn, daily_balances, total_daily_balances
 from app.models import AccountKind
 from app.repositories import accounts as accounts_repo
 from app.repositories import connections as connections_repo
 from app.repositories import forecast_cache as forecast_cache_repo
+from app.repositories import portfolio_values as portfolio_repo
 from app.repositories import transactions as transactions_repo
 from app.schemas.forecast import (
     ForecastDay,
     ForecastOut,
     ForecastPreviewOut,
+    PastDay,
     PreviewLine,
     ScheduledPayment,
 )
 
 DEFAULT_DAYS = 30
 DEFAULT_CURRENCY = "GBP"
+HISTORY_DAYS = 365  # actual days sent with the forecast, for the chart to pan back through
+PREVIEW_HISTORY_DAYS = 60  # the most recent of those in the public preview: less shape to share
 
 
 class NoForecastData(Exception):
@@ -55,7 +63,7 @@ async def load_account_histories(session: AsyncSession, currency: str) -> list[A
         description,
         category,
     ) in await transactions_repo.booked_for_accounts(session, txns):
-        txns[account_id].append(Txn(booked_at.date(), amount, description, category))
+        txns[account_id].append(Txn(booked_at.date(), amount, description, category, account_id))
 
     histories = []
     for row in accounts:
@@ -71,6 +79,58 @@ async def load_account_histories(session: AsyncSession, currency: str) -> list[A
     return histories
 
 
+async def market_gains(session: AsyncSession, currency: str) -> dict[date, Decimal]:
+    """Per day, how much the investment accounts are worth above the money moved into them.
+
+    From the first money moved in (no gain before the account existed). Past days use the stored
+    daily values (POST /portfolio/rebuild), today the newest balance. A day without a stored
+    value keeps the gain of the day before, except days after the last stored value (all of them,
+    before any rebuild): those take today's gain, so the forecast starts at what the accounts are
+    worth now even when the stored values are behind or missing.
+    """
+    gains: dict[date, Decimal] = defaultdict(Decimal)
+    for row in await accounts_repo.list_accounts(session):
+        account = row.account
+        if (
+            account.kind != AccountKind.INVESTMENT
+            or account.currency != currency
+            or not row.balance
+        ):
+            continue
+        txns = [
+            Txn(booked_at.date(), amount, description, category)
+            for _, booked_at, amount, description, category in (
+                await transactions_repo.booked_for_accounts(session, [account.id])
+            )
+        ]
+        today = row.balance.as_of.date()
+        values = {
+            v.day: v.value
+            for v in await portfolio_repo.list_values(session, account.id, None, today)
+        }
+        first_day = min([t.day for t in txns] + [*values, today])
+        last_stored = max(values, default=first_day - timedelta(days=1))
+        values[today] = row.balance.current
+        paid_in_now = sum((t.amount for t in txns), Decimal(0))
+        gain_today = row.balance.current - paid_in_now
+        gain = Decimal(0)
+        for day, paid_in in daily_balances(txns, paid_in_now, today, first_day).items():
+            if day > last_stored:
+                gain = gain_today
+            elif day in values:
+                gain = values[day] - paid_in
+            gains[day] += gain
+    return dict(gains)
+
+
+def _gain_on(gains: dict[date, Decimal], day: date) -> Decimal:
+    """The investment gain on `day`: none before the first known day (nothing was invested, or
+    no values are stored yet), and after the last one, the last one held."""
+    if not gains or day < min(gains):
+        return Decimal(0)
+    return gains.get(day, gains[max(gains)])
+
+
 async def forecast_total(session: AsyncSession, days: int, currency: str) -> ForecastOut:
     """Forecast the end-of-day total for the next `days` days. Raises NoForecastData."""
     accounts = await load_account_histories(session, currency)
@@ -82,19 +142,28 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
     txns = [t for a in accounts for t in a.txns]
     forecast = methods.baseline(txns, balances[as_of], as_of, days)
     band = methods.error_band(txns, balances, as_of, days)
+    # Forecast on cash, then show net worth: add each day's investment gain on top.
+    gains = await market_gains(session, currency)
+    gain = _gain_on(gains, as_of)  # held flat into the future
 
     points = []
-    for h, balance in enumerate(forecast.balances, start=1):
+    for h, cash in enumerate(forecast.balances, start=1):
+        balance = cash + gain
         low = high = None
         if band:
             low, high = _pence(balance + band[0][h - 1]), _pence(balance + band[1][h - 1])
         day = as_of + timedelta(days=h)
         points.append(ForecastDay(day=day, balance=_pence(balance), low=low, high=high))
-    end = as_of + timedelta(days=days)
+    # The same days the line uses: pay due at a weekend arrives the working day before.
     scheduled = [
-        ScheduledPayment(day=day, payee=item.key, amount=item.amount)
-        for item in forecast.items
-        for day in recurring.occurrences(item, as_of, end)
+        ScheduledPayment(
+            day=day,
+            payee=item.key,
+            amount=item.amount,
+            category=item.category,
+            account_id=item.account_id,
+        )
+        for day, item in forecast.payments
     ]
     lowest = min(points, key=lambda p: p.balance)
     model = _chronos()
@@ -102,7 +171,12 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
     if model is not None:
         predicted = model.forecast(txns, balances, forecast, as_of, days)
         chronos = [
-            ForecastDay(day=as_of + timedelta(days=h), balance=balance, low=low, high=high)
+            ForecastDay(
+                day=as_of + timedelta(days=h),
+                balance=balance + gain,
+                low=low + gain,
+                high=high + gain,
+            )
             for h, (balance, low, high) in enumerate(
                 zip(predicted.median, predicted.low, predicted.high, strict=True), start=1
             )
@@ -110,20 +184,28 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
     return ForecastOut(
         currency=currency,
         as_of=as_of,
-        starting_balance=balances[as_of],
+        starting_balance=balances[as_of] + gain,
+        market_gain=gain,
         everyday_per_day=_pence(forecast.everyday_per_day),
         days=points,
         scheduled=sorted(scheduled, key=lambda s: s.day),
         lowest=lowest,
         goes_below_zero=lowest.balance < Decimal(0),
         chronos=chronos,
+        history=[
+            PastDay(day=day, balance=_pence(balance + _gain_on(gains, day)))
+            for day, balance in balances.items()
+            if as_of - timedelta(days=HISTORY_DAYS) <= day < as_of
+        ],
     )
 
 
 def to_preview(forecast: ForecastOut) -> ForecastPreviewOut:
-    """The forecast's shape without its amounts: every value moved onto one shared 0–1 scale."""
+    """The forecast's shape without its amounts: every value moved onto one shared 0–1 scale. Only
+    the last PREVIEW_HISTORY_DAYS of history are kept."""
     lines = [forecast.days] + ([forecast.chronos] if forecast.chronos else [])
-    values = [forecast.starting_balance] + [
+    recent = forecast.history[-PREVIEW_HISTORY_DAYS:]
+    values = [forecast.starting_balance, *(p.balance for p in recent)] + [
         v for line in lines for p in line for v in (p.balance, p.low, p.high) if v is not None
     ]
     bottom = min(values)
@@ -143,9 +225,15 @@ def to_preview(forecast: ForecastOut) -> ForecastPreviewOut:
 
     return ForecastPreviewOut(
         start=scale(forecast.starting_balance),
+        history=[scale(p.balance) for p in recent],
         rules=preview(forecast.days),
         chronos=preview(forecast.chronos) if forecast.chronos else None,
     )
+
+
+# Stored with each cached forecast. Raise it when the maths or the shape of a forecast changes, so
+# forecasts computed by older code are worked out again rather than served.
+CACHE_FORMAT = 3
 
 
 async def cached_forecast(session: AsyncSession, days: int, currency: str) -> ForecastOut:
@@ -155,16 +243,27 @@ async def cached_forecast(session: AsyncSession, days: int, currency: str) -> Fo
     if version is None:
         raise NoForecastData(f"No synced {currency} accounts to forecast. Run POST /sync first.")
     stored = await forecast_cache_repo.get_forecast(session, currency, days, version)
-    # A result stored before the model was installed lacks the Chronos-2 line: compute again.
-    if stored is not None and (stored.get("chronos") is not None or _chronos() is None):
-        return ForecastOut.model_validate(stored)
+    # Results stored by older code, or before the model was installed, are computed again.
+    if (
+        stored is not None
+        and stored.get("format") == CACHE_FORMAT
+        and (stored.get("chronos") is not None or _chronos() is None)
+    ):
+        return _with_sync_time(
+            ForecastOut.model_validate(stored), await connections_repo.last_sync(session)
+        )
 
     result = await forecast_total(session, days, currency)
     await forecast_cache_repo.put_forecast(
-        session, currency, days, version, result.model_dump(mode="json")
+        session, currency, days, version, {**result.model_dump(mode="json"), "format": CACHE_FORMAT}
     )
     await session.commit()
-    return result
+    return _with_sync_time(result, await connections_repo.last_sync(session))
+
+
+def _with_sync_time(forecast: ForecastOut, synced_at: datetime | None) -> ForecastOut:
+    """The forecast with the last sync time, read fresh rather than from the cache."""
+    return forecast.model_copy(update={"synced_at": synced_at})
 
 
 @lru_cache(maxsize=1)

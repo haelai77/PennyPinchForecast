@@ -65,6 +65,7 @@ async def add_transactions(
     pending: bool = False,
     category: str | None = "PURCHASE",
     currency: str = "GBP",
+    description: str = "Item",
 ) -> list[int]:
     """Add (booked_at, amount) transactions; returns their ids in the order given."""
     rows = [
@@ -72,7 +73,7 @@ async def add_transactions(
             account_id=account_id,
             provider_transaction_id=f"{'p' if pending else 'b'}-{account_id}-{at.isoformat()}-{i}",
             booked_at=at,
-            description="Item",
+            description=description,
             amount=Decimal(amount),
             currency=currency,
             category=category,

@@ -79,6 +79,8 @@ os.environ.update(
     # Cloudflare Access check off, whatever .env contains; tests/test_access.py turns it on.
     CF_ACCESS_TEAM_DOMAIN="",
     CF_ACCESS_AUD="",
+    # No real PIN in tests; tests/test_reveal.py sets its own.
+    REVEAL_PIN="",
 )
 
 from app.core.config import get_settings  # noqa: E402

@@ -19,6 +19,7 @@ class Txn:
     amount: Decimal
     description: str
     category: str | None = None  # TrueLayer's transaction_category, e.g. DIRECT_DEBIT
+    account_id: int | None = None  # which account it was booked on
 
 
 @dataclass(frozen=True)
