@@ -1,0 +1,57 @@
+#cloud-config
+# Sets up the Oracle VM on first boot (paste into "Initialization script" when creating it).
+# Installs Docker, writes the files in /opt/pennypinch, and lets Oracle Run Command run
+# deploy.sh as root and nothing else. No secrets in here: /opt/pennypinch/.env is copied over
+# by hand afterwards, then `sudo /opt/pennypinch/deploy.sh` starts the app.
+
+write_files:
+  # The database is Neon, so only the API and the tunnel run here. Neither opens a port.
+  - path: /opt/pennypinch/compose.yaml
+    permissions: "0644"
+    content: |
+      name: pennypinch
+      services:
+        api:
+          image: ghcr.io/haelai77/pennypinch-api:${TAG:-latest}
+          env_file: .env
+          restart: unless-stopped
+
+        tunnel:
+          image: cloudflare/cloudflared:2026.12.0
+          command: tunnel --no-autoupdate run
+          environment:
+            TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in .env}
+          depends_on:
+            - api
+          restart: unless-stopped
+
+  - path: /opt/pennypinch/deploy.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Pulls the API image and restarts it; fails if it isn't healthy within 3 minutes.
+      # Usage: deploy.sh [latest | sha-<commit>]   (an older sha- tag rolls back)
+      set -euo pipefail
+      export TAG="${1:-latest}"
+      if [[ ! "$TAG" =~ ^(latest|sha-[0-9a-f]{40})$ ]]; then
+        echo "Unknown tag" >&2
+        exit 2
+      fi
+      cd /opt/pennypinch
+      docker compose pull --quiet
+      docker compose up --detach --wait --wait-timeout 180 --remove-orphans
+      docker image prune --all --force > /dev/null
+      echo "Deployed $TAG"
+
+  # Run Command runs as ocarun. This one script is all it may run as root.
+  - path: /etc/sudoers.d/101-oracle-cloud-agent-run-command
+    permissions: "0440"
+    content: |
+      ocarun ALL=(root) NOPASSWD: /opt/pennypinch/deploy.sh
+
+runcmd:
+  - dnf install -y dnf-plugins-core
+  - dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+  - dnf install -y --allowerasing docker-ce docker-ce-cli containerd.io docker-compose-plugin
+  - systemctl enable --now docker
+  - systemctl restart oracle-cloud-agent
