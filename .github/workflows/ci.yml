@@ -1,5 +1,5 @@
 # CI: lint and test every push and pull request; on main, also build the API image for the
-# Oracle VM (arm64) and push it to ghcr.io, tagged with the commit and as `latest`.
+# Oracle VM (arm64), push it to ghcr.io (tagged with the commit and as `latest`) and deploy it.
 # Tests run against a throwaway Postgres service and never reach a bank, Trading 212 or the model.
 name: CI
 
@@ -80,3 +80,23 @@ jobs:
           # Layers (dependencies, the downloaded model) are reused between runs.
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to the VM
+    needs: image
+    runs-on: ubuntu-latest
+    # The Oracle key lives in this environment, which only main may use.
+    environment: production
+    env:
+      OCI_CLI_USER: ${{ vars.OCI_USER_ID }}
+      OCI_CLI_TENANCY: ${{ vars.OCI_TENANCY_ID }}
+      OCI_CLI_FINGERPRINT: ${{ vars.OCI_KEY_FINGERPRINT }}
+      OCI_CLI_REGION: uk-london-1
+      OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_KEY }}
+      OCI_COMPARTMENT_ID: ${{ vars.OCI_COMPARTMENT_ID }}
+      OCI_INSTANCE_ID: ${{ vars.OCI_INSTANCE_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install oci-cli==3.99.0
+      - run: deploy/remote-deploy.sh sha-${{ github.sha }}

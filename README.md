@@ -32,7 +32,7 @@ The API never opens an inbound port: `cloudflared` dials out to Cloudflare, and 
 | Forecasting | Rules engine (numpy) and Chronos-2 on ONNX Runtime | Chronos runs on CPU with no PyTorch, in about 290 MB of packages |
 | Access | Cloudflare Tunnel and Access, PyJWT | No open ports and no login code of our own |
 | Tooling | uv, ruff, pytest, respx, Docker | Tests run against a throwaway Postgres and never touch a real bank |
-| CI | GitHub Actions | Lint and test on every push; on `main`, the arm64 image to `ghcr.io/haelai77/pennypinch-api` |
+| CI and deploys | GitHub Actions, Oracle Run Command | Lint and test on every push; on `main`, build the arm64 image, push it to `ghcr.io/haelai77/pennypinch-api` and deploy it to the VM |
 
 ## The forecast
 
@@ -121,4 +121,4 @@ docker compose --profile tunnel up -d
 
 ## Status
 
-Built: bank and Trading 212 sync, the read API, both forecasts, the Docker image, Cloudflare Tunnel and Access, the public preview, and CI. Next: hosting on an Oracle Cloud VM with a Neon Postgres database, as planned in the [deployment architecture](docs/plans/03-deployment-architecture.md).
+Built: bank and Trading 212 sync, the read API, both forecasts, the Docker image, Cloudflare Tunnel and Access, the public preview, CI, and automatic deploys to an Oracle Cloud VM with a Neon Postgres database. It's live behind the [PennyPinch page](https://leo-j-lai.dev/pennypinch). Next: database backups and an uptime check.
