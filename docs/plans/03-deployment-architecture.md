@@ -1,6 +1,8 @@
 # Deployment architecture
 
-**Decided: 21 November 2026 · Budget: £0 ongoing · Status: planned, nothing deployed yet.**
+**Decided: 21 November 2026 · Budget: £0 ongoing · Status: live since 15 December 2026.**
+
+> **Changed since this plan:** backups go to Oracle Object Storage instead of Cloudflare R2, because turning R2 on means accepting pay-as-you-go billing. The live data is in Neon, so backups are still with a different company. The setup as built is in [deploy/](../../deploy/README.md).
 
 The backend runs on an Oracle Always Free VM, and the database is Neon Postgres. The frontend is a page on the existing GitHub Pages portfolio. Cloudflare Tunnel exposes the API without opening inbound ports.
 
@@ -99,37 +101,7 @@ A hidden URL is not access control. Every private endpoint must check authentica
 
 ## Backup workflow
 
-`.github/workflows/backup.yml`, in a private repository:
-
-```yaml
-name: nightly-backup
-on:
-  schedule: [{ cron: "0 3 * * *" }]
-  workflow_dispatch:
-
-jobs:
-  backup:
-    runs-on: ubuntu-latest
-    steps:
-      - run: sudo apt-get update && sudo apt-get install -y age rclone
-      - run: |
-          docker run --rm postgres:18 pg_dump "$DATABASE_URL" --format=custom \
-            | age -r "$BACKUP_PUBLIC_KEY" \
-            | rclone rcat ":s3:pennypinch-backups/postgres/$(date -u +%F).dump.age"
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
-          RCLONE_S3_PROVIDER: Cloudflare
-          RCLONE_S3_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_S3_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_S3_ENDPOINT: https://<account-id>.r2.cloudflarestorage.com
-```
-
-Restore from a laptop that holds the private key:
-
-```bash
-rclone cat r2:pennypinch-backups/postgres/<file>.dump.age | age -d -i ~/backup-key.txt | pg_restore --clean --no-owner -d "$LOCAL_DATABASE_URL"
-```
+As built: [backup.yml](../../.github/workflows/backup.yml) runs [backup.sh](../../deploy/backup.sh) every night. To restore, see [deploy/](../../deploy/README.md#restore).
 
 ## Sources
 

@@ -121,4 +121,4 @@ docker compose --profile tunnel up -d
 
 ## Status
 
-Built: bank and Trading 212 sync, the read API, both forecasts, the Docker image, Cloudflare Tunnel and Access, the public preview, CI, and automatic deploys to an Oracle Cloud VM with a Neon Postgres database. It's live behind the [PennyPinch page](https://leo-j-lai.dev/pennypinch). Next: database backups and an uptime check.
+Built: bank and Trading 212 sync, the read API, both forecasts, the Docker image, Cloudflare Tunnel and Access, the public preview, CI, and automatic deploys to an Oracle Cloud VM with a Neon Postgres database. It's live behind the [PennyPinch page](https://leo-j-lai.dev/pennypinch). The database is backed up every night, encrypted ([how to restore](deploy/README.md#restore)). Next: an uptime check.

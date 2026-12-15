@@ -1,0 +1,30 @@
+# Backup: every night, an encrypted copy of the live database goes to the Oracle bucket.
+# GitHub can only add backups there, not read, replace or delete them.
+name: Backup
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # 03:17 UTC: off the hour, when GitHub's queue is shorter
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Back up the database
+    runs-on: ubuntu-latest
+    environment: production # the secrets live here, and only main may use it
+    env:
+      DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      OCI_CLI_USER: ${{ vars.OCI_USER_ID }}
+      OCI_CLI_TENANCY: ${{ vars.OCI_TENANCY_ID }}
+      OCI_CLI_FINGERPRINT: ${{ vars.OCI_KEY_FINGERPRINT }}
+      OCI_CLI_REGION: uk-london-1
+      OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install oci-cli==3.99.0
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+      - run: deploy/backup.sh
