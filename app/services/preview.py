@@ -16,9 +16,10 @@ from app.services.forecast import (
     to_preview,
 )
 
-# How many of the largest payments count as big (named on the chart). By rank, not a £ line: a
-# fixed line, with each payment's step on the 0–1 line, would pin down the scale and so the amounts.
-BIG_SHOWN = 5
+# A payment is big (named on the chart) if it's at least this share of the largest one: the page's
+# own rule. Relative, not a £ line: a fixed line, with each payment's step on the 0–1 line, would
+# pin down the scale and so the amounts; relative sizes the line's shape shows anyway.
+BIG_SHARE = Decimal("0.1")
 
 
 def _shares(balances: list[Decimal]) -> list[int]:
@@ -40,12 +41,12 @@ async def build_preview(session: AsyncSession) -> PreviewOut:
     except NoForecastData:
         forecast = None
     scheduled = forecast.scheduled if forecast else []
-    largest = sorted(scheduled, key=lambda p: abs(p.amount), reverse=True)[:BIG_SHOWN]
+    largest = max((abs(p.amount) for p in scheduled), default=Decimal(0))
     payments = [
         PaymentPreview(
             x=(p.day - forecast.as_of).days,
             incoming=p.amount > 0,
-            big=any(p is big for big in largest),
+            big=abs(p.amount) >= BIG_SHARE * largest,
             account=index.get(p.account_id) if p.account_id is not None else None,
         )
         for p in scheduled

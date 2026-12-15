@@ -25,7 +25,7 @@ class PaymentPreview(BaseModel):
 
     x: int  # days after the forecast starts
     incoming: bool
-    big: bool  # one of the few largest: named on the chart rather than grouped
+    big: bool  # at least a tenth of the largest payment: named on the chart, not grouped
     account: int | None  # index into `accounts`
 
 

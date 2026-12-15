@@ -18,12 +18,19 @@ def on(month: int, day: int) -> datetime:
 
 
 async def seed(session) -> int:
-    """A current account paying rent on the 1st from "Landlord Ltd" and earning salary on the
-    28th, plus a savings account. Returns the current account's id."""
+    """A current account paying rent on the 1st, £10 for a phone on the 15th and earning salary
+    on the 28th, plus a savings account. Returns the current account's id."""
     current = await add_account(session, bank="first direct", name="Everyday")
     await add_balance(session, current, "1000", AS_OF)
     await add_transactions(
         session, current, *[(on(m, 1), "-800") for m in range(6, 12)], category="DIRECT_DEBIT"
+    )
+    await add_transactions(
+        session,
+        current,
+        *[(on(m, 15), "-10") for m in range(6, 12)],
+        category="DIRECT_DEBIT",
+        description="Phone Co",
     )
     await add_transactions(
         session, current, *[(on(m, 28), "2000") for m in range(6, 12)], category="CREDIT"
@@ -42,15 +49,17 @@ async def test_the_preview_draws_the_page_without_amounts_or_names(client, sessi
         ("Chase", 75),
         ("first direct", 25),
     ]
-    # Rent leaves the current account the day after today; salary arrives on the 28th.
+    # Rent leaves the current account the day after today; salary arrives on the 28th. The £10
+    # phone bill is under a tenth of the salary, so it isn't big.
     assert body["payments"] == [
         {"x": 1, "incoming": False, "big": True, "account": 1},
+        {"x": 15, "incoming": False, "big": False, "account": 1},
         {"x": 28, "incoming": True, "big": True, "account": 1},
     ]
-    assert body["transaction_count"] == 12
+    assert body["transaction_count"] == 18
     # None of the real figures, names or dates appear anywhere in it.
     text = json.dumps({k: v for k, v in body.items() if k != "synced_at"})
-    for private in ("800", "2000", "1000", "3000", "Everyday", "Rainy Day", "2026-"):
+    for private in ("800", "2000", "1000", "3000", "Everyday", "Rainy Day", "Phone", "2026-"):
         assert private not in text
 
 
