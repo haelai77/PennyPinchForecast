@@ -9,6 +9,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.access import require_access
@@ -89,6 +90,10 @@ def create_app() -> FastAPI:
     """
     settings = get_settings()
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
+    # The page is served from another origin: let it, and nothing else, read the answers.
+    app.add_middleware(
+        CORSMiddleware, allow_origins=settings.frontend_origins, allow_credentials=True
+    )
     protected = APIRouter(prefix="/api", dependencies=[Depends(require_access)])
     for router in (
         connections_router,

@@ -78,3 +78,14 @@ def test_lifespan_shares_one_http_client_and_closes_it():
         assert not http.is_closed
 
     assert http.is_closed
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("origin", "allowed"),
+    [("https://leo-j-lai.dev", "https://leo-j-lai.dev"), ("https://evil.example", None)],
+)
+async def test_only_the_frontend_may_read_answers_from_the_browser(client, origin, allowed):
+    response = await client.get("/health", headers={"Origin": origin})
+
+    assert response.headers.get("access-control-allow-origin") == allowed

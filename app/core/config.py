@@ -40,7 +40,8 @@ class Settings(BaseSettings):
     cf_access_aud: str = ""
     # The PIN that shows real amounts on the PennyPinch page (POST /api/reveal). Empty: never.
     reveal_pin: SecretStr = SecretStr("")
-    # Where GET /api/login may send the browser back to (no open redirect). JSON list in .env.
+    # The frontend's origins: they may read the API from the browser (CORS), and GET /api/login may
+    # send the browser back to them (no open redirect). JSON list in .env.
     frontend_origins: list[str] = ["http://localhost:5173", "https://leo-j-lai.dev"]
 
     @field_validator("reveal_pin")

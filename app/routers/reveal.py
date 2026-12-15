@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Response
 
 from app.core.config import Settings, get_settings
 from app.schemas.reveal import RevealIn
@@ -39,11 +39,14 @@ def get_wrong_pins() -> WrongPins:
 
 @router.post("/reveal", status_code=204)
 async def reveal(
-    body: RevealIn,
+    body: Annotated[RevealIn, Form()],
     settings: Annotated[Settings, Depends(get_settings)],
     wrong: Annotated[WrongPins, Depends(get_wrong_pins)],
 ) -> Response:
     """204 if the PIN is right; 403 if wrong; 429 while locked; 503 if no PIN is set.
+
+    A form, not JSON: browsers ask permission (an OPTIONS request) before sending JSON to another
+    origin, and Cloudflare Access refuses that request because it carries no login.
 
     Async with no awaits, so each check-and-count runs whole on the event loop: parallel
     guesses can't all slip past the lock before it's set (as they could in a thread pool)."""
