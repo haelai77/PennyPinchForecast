@@ -73,7 +73,8 @@ class AccountWithBalance:
 
 
 async def list_accounts(session: AsyncSession) -> list[AccountWithBalance]:
-    """Every account with its bank and newest balance, ordered by bank then name."""
+    """Every account with its bank and newest balance, ordered by bank then name, ignoring case
+    (so the order is the same whatever the database's collation: Neon's puts capitals first)."""
     newest = (
         select(BalanceSnapshot)
         .ext(distinct_on(BalanceSnapshot.account_id))  # Postgres: first row per account
@@ -86,7 +87,7 @@ async def list_accounts(session: AsyncSession) -> list[AccountWithBalance]:
         select(Account, bank, Connection.last_synced_at, latest)
         .join(Connection, Account.connection_id == Connection.id)
         .outerjoin(latest, latest.account_id == Account.id)
-        .order_by(bank, Account.display_name, Account.id)
+        .order_by(func.lower(bank), func.lower(Account.display_name), Account.id)
     )
     return [AccountWithBalance(*row) for row in rows]
 
