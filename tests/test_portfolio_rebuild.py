@@ -1,17 +1,18 @@
 """Rebuilding the Trading 212 history end to end: Trading 212, prices and rates are faked."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
 import respx
+from sqlalchemy import update
 
 from app.dependencies import get_trading212_client
 from app.integrations.market_data.openfigi import MAPPING_URL
 from app.integrations.trading212 import Trading212Client
 from app.integrations.trading212.client import DEMO_URL
 from app.main import app
-from app.models import AccountKind, Provider
+from app.models import AccountKind, Connection, Provider
 from app.repositories import accounts as accounts_repo
 from app.repositories import connections as connections_repo
 from app.services.portfolio import rebuild_trading212
@@ -111,6 +112,17 @@ async def test_rebuild_values_every_day_and_matches_trading212(session, http, cl
         ("2026-01-06", "500.0000", "100.0000"),
         ("2026-01-07", "505.0000", "105.0000"),  # the dividend lands
     ]
+
+
+@respx.mock
+async def test_a_rebuild_counts_as_a_change_so_the_cached_forecast_is_redone(session, http):
+    await add_trading212_account(session)
+    await session.execute(update(Connection).values(updated_at=datetime(2026, 1, 1, tzinfo=UTC)))
+    mock_everything()
+
+    await rebuild_trading212(session, Trading212Client(http, "k", "s", DEMO_URL), http, FRI)
+
+    assert await connections_repo.latest_change(session) > datetime(2026, 1, 1, tzinfo=UTC)
 
 
 @respx.mock

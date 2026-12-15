@@ -1,4 +1,4 @@
-"""GET /transactions: newest first, filters, and cursor paging that never skips or repeats."""
+"""GET /transactions: newest first, filters, cursor paging that never skips or repeats, pages."""
 
 from datetime import UTC, datetime
 
@@ -70,6 +70,17 @@ async def test_filters(client, session, params, expected):
     assert sorted(names[t["id"]] for t in body["items"]) == expected
 
 
+async def test_a_page_number_jumps_straight_to_that_page(client, session):
+    account = await add_account(session)
+    ids = await add_transactions(session, account, *[(d, "-1") for d in days(NOV, 7)])
+    newest_first = ids[::-1]
+
+    body = (await client.get("/api/transactions", params={"limit": 3, "page": 2})).json()
+
+    assert [t["id"] for t in body["items"]] == newest_first[3:6]
+    assert body["total"] == 7  # enough to say there are 3 pages
+
+
 @pytest.mark.parametrize(
     ("params", "status"),
     [
@@ -78,8 +89,18 @@ async def test_filters(client, session, params, expected):
         ({"cursor": "not-a-cursor"}, 422),
         ({"limit": 201}, 422),
         ({"limit": 0}, 422),
+        ({"page": 0}, 422),
+        ({"page": 2, "cursor": "abc"}, 422),
     ],
-    ids=["unknown-account", "from-after-to", "bad-cursor", "limit-too-big", "limit-zero"],
+    ids=[
+        "unknown-account",
+        "from-after-to",
+        "bad-cursor",
+        "limit-too-big",
+        "limit-zero",
+        "page-zero",
+        "page-and-cursor",
+    ],
 )
 async def test_bad_requests_are_rejected(client, params, status):
     response = await client.get("/api/transactions", params=params)

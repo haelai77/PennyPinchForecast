@@ -57,6 +57,8 @@ class Recurring:
     last_day: date
     period_days: int  # the typical gap (30 for monthly)
     day_of_month: int | None  # where monthly payments land; None for interval streams
+    category: str | None = None  # TrueLayer's usual transaction_category, e.g. DIRECT_DEBIT
+    account_id: int | None = None  # the account it's usually paid from or into
 
 
 def normalise(description: str) -> str:
@@ -93,10 +95,14 @@ def _classify(key: str, incoming: bool, items: list[Txn]) -> Recurring | None:
         return None  # two payments on one day isn't a schedule
     is_bill = all(t.category in BILL_CATEGORIES for t in items)
     amount = statistics.median(t.amount for t in items[-3:])
+    category = statistics.mode(t.category for t in items)
+    account_id = statistics.mode(t.account_id for t in items)
 
     if len(days) >= (3 if is_bill else 4) and _is_monthly(days):
         day_of_month = _typical_day_of_month(days)
-        return Recurring(key, incoming, Cadence.MONTHLY, amount, days[-1], 30, day_of_month)
+        return Recurring(
+            key, incoming, Cadence.MONTHLY, amount, days[-1], 30, day_of_month, category, account_id
+        )
 
     gaps = [(b - a).days for a, b in zip(days, days[1:], strict=False)]
     period = round(statistics.median(gaps)) if gaps else 0
@@ -105,7 +111,17 @@ def _classify(key: str, incoming: bool, items: list[Txn]) -> Recurring | None:
     if (yearly or INTERVAL_DAYS[0] <= period <= INTERVAL_DAYS[1]) and len(days) >= needed:
         tolerance = max(1, INTERVAL_TOLERANCE * period)
         if sum(abs(g - period) <= tolerance for g in gaps) / len(gaps) >= REGULAR_SHARE:
-            return Recurring(key, incoming, Cadence.INTERVAL, amount, days[-1], period, None)
+            return Recurring(
+                key,
+                incoming,
+                Cadence.INTERVAL,
+                amount,
+                days[-1],
+                period,
+                None,
+                category,
+                account_id,
+            )
     return None
 
 

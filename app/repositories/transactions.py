@@ -98,34 +98,53 @@ async def replace_pending(
     return len((await session.scalars(stmt)).all())
 
 
+@dataclass(frozen=True)
+class TransactionFilter:
+    """Which transactions to list or count. `since` is inclusive, `until` exclusive."""
+
+    account_id: int | None = None
+    since: datetime | None = None
+    until: datetime | None = None
+    include_pending: bool = True
+
+    def conditions(self) -> list[Any]:
+        """The WHERE clauses for this filter."""
+        where = []
+        if self.account_id is not None:
+            where.append(Transaction.account_id == self.account_id)
+        if self.since is not None:
+            where.append(Transaction.booked_at >= self.since)
+        if self.until is not None:
+            where.append(Transaction.booked_at < self.until)
+        if not self.include_pending:
+            where.append(Transaction.is_pending.is_(False))
+        return where
+
+
 async def list_transactions(
     session: AsyncSession,
     *,
     limit: int,
-    account_id: int | None = None,
-    since: datetime | None = None,
-    until: datetime | None = None,
-    include_pending: bool = True,
+    where: TransactionFilter = TransactionFilter(),
     before: tuple[datetime, int] | None = None,
+    offset: int = 0,
 ) -> list[Transaction]:
-    """Newest first. `since` is inclusive, `until` exclusive.
+    """Newest first.
 
-    Keyset paging: pass the last row's (booked_at, id) as `before` to get the next page. Unlike
-    OFFSET, pages stay correct while new transactions arrive and stay fast deep into history.
+    Two ways to page. Keyset: pass the last row's (booked_at, id) as `before`; pages stay correct
+    while new transactions arrive. Offset: skip `offset` rows, for jumping straight to page N.
     """
-    query = select(Transaction)
-    if account_id is not None:
-        query = query.where(Transaction.account_id == account_id)
-    if since is not None:
-        query = query.where(Transaction.booked_at >= since)
-    if until is not None:
-        query = query.where(Transaction.booked_at < until)
-    if not include_pending:
-        query = query.where(Transaction.is_pending.is_(False))
+    query = select(Transaction).where(*where.conditions())
     if before is not None:
         query = query.where(tuple_(Transaction.booked_at, Transaction.id) < tuple_(*before))
-    query = query.order_by(Transaction.booked_at.desc(), Transaction.id.desc()).limit(limit)
-    return list((await session.scalars(query)).all())
+    query = query.order_by(Transaction.booked_at.desc(), Transaction.id.desc())
+    return list((await session.scalars(query.offset(offset).limit(limit))).all())
+
+
+async def count_transactions(session: AsyncSession, where: TransactionFilter) -> int:
+    """How many transactions match the filter."""
+    query = select(func.count()).select_from(Transaction).where(*where.conditions())
+    return await session.scalar(query) or 0
 
 
 async def month_totals(session: AsyncSession, since: datetime, until: datetime) -> list[Row]:

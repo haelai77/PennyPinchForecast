@@ -75,5 +75,5 @@ async def test_half_configured_access_refuses_rather_than_opening(client, overri
 
 async def test_public_routes_and_health_need_no_token(client, access_on):
     """/api/public and /health stay open while the rest of /api is locked."""
-    assert (await client.get("/api/public/forecast-preview")).status_code == 404  # no data yet
+    assert (await client.get("/api/public/preview")).status_code == 200
     assert (await client.get("/health")).status_code == 200

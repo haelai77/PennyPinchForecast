@@ -18,6 +18,7 @@ from app.models import Provider
 from app.portfolio.ledger import Trade, replay
 from app.portfolio.valuation import value_each_day
 from app.repositories import accounts as accounts_repo
+from app.repositories import connections as connections_repo
 from app.repositories import portfolio_values as portfolio_repo
 from app.services.trading212 import signed_amount, trade_cash
 
@@ -74,6 +75,7 @@ async def rebuild_trading212(
     values = value_each_day(holdings, closes, currencies, rates)
 
     await portfolio_repo.replace_values(session, account_id, values)
+    await connections_repo.mark_changed(session, account_id)  # the forecast uses these values
     await session.commit()
     return RebuildResult(
         account_id=account_id,

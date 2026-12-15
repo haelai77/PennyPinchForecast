@@ -28,3 +28,4 @@ class TransactionPage(BaseModel):
     items: list[TransactionOut]
     # Pass as ?cursor= to get the next (older) page; None on the last page.
     next_cursor: str | None
+    total: int  # how many transactions match the filters, across every page

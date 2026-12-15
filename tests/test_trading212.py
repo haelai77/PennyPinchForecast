@@ -164,9 +164,7 @@ async def test_without_an_api_key_trading212_is_not_synced(client):
 
 
 @respx.mock
-async def test_forecast_counts_money_moved_to_trading212_not_its_market_value(
-    client, session, http
-):
+async def test_forecast_counts_trading212_at_market_value(client, session, http):
     bank = await add_account(session, name="Current")
     await add_balance(session, bank, "1000", datetime(2026, 11, 30, 12, tzinfo=UTC))
     # The £500 deposit leaves the bank on the day Trading 212 receives it.
@@ -176,9 +174,10 @@ async def test_forecast_counts_money_moved_to_trading212_not_its_market_value(
 
     body = (await client.get("/api/forecast")).json()
 
-    # Bank £1,000 plus £403 moved in (500 − 100 − 1 + 4 dividend). The £250 buy only turns
-    # cash into shares, and market value is ignored.
-    assert body["starting_balance"] == "1403.0000"
+    # Bank £1,000 plus the account's £9,999 market value. Of that, £403 was moved in
+    # (500 − 100 − 1 + 4 dividend; the £250 buy only turns cash into shares) and the rest is gain.
+    assert body["starting_balance"] == "10999.0000"
+    assert body["market_gain"] == "9596.0000"
 
 
 @respx.mock
