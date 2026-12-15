@@ -60,6 +60,7 @@ class SyncStatus(StrEnum):
     SYNCED = "synced"
     RECONNECT_REQUIRED = "reconnect_required"  # the user must reconnect this bank
     UNAVAILABLE = "unavailable"  # TrueLayer or the bank is down; retry later
+    LIMIT_REACHED = "limit_reached"  # the bank refuses more reads for now; retry later
     FAILED = "failed"  # TrueLayer answered with something unexpected
 
 
@@ -150,7 +151,10 @@ async def try_sync_connection(
     except TrueLayerUnavailable as exc:
         status, error = SyncStatus.UNAVAILABLE, exc
     except TrueLayerError as exc:
-        status, error = SyncStatus.FAILED, exc
+        limited = (
+            isinstance(exc, TrueLayerRejected) and exc.status_code == HTTPStatus.TOO_MANY_REQUESTS
+        )
+        status, error = SyncStatus.LIMIT_REACHED if limited else SyncStatus.FAILED, exc
     await session.rollback()  # nothing from this bank is written
     return SyncResult(connection_id, bank, status, message=str(error))
 

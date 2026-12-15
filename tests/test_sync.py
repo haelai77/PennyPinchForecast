@@ -410,9 +410,10 @@ async def test_revoked_bank_needs_reconnecting_and_other_banks_still_sync(
     [
         (httpx.Response(503), SyncStatus.UNAVAILABLE),
         (httpx.ConnectError("down"), SyncStatus.UNAVAILABLE),
+        (httpx.Response(429), SyncStatus.LIMIT_REACHED),
         (httpx.Response(200, json={"results": [{"amount": "not money"}]}), SyncStatus.FAILED),
     ],
-    ids=["server-error", "unreachable", "malformed"],
+    ids=["server-error", "unreachable", "bank-limit", "malformed"],
 )
 async def test_failure_part_way_writes_nothing(
     session_maker, session, truelayer_auth, http, failure, status
