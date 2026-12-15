@@ -84,6 +84,14 @@ Each test run builds its own throwaway database with the real migrations and dro
 
 ## Run it in Docker
 
+CI publishes the API image to the GitHub Container Registry on every push to `main`: [`ghcr.io/haelai77/pennypinch-api`](https://github.com/haelai77/PennyPinchForecast/pkgs/container/pennypinch-api), for arm64, tagged `latest` and `sha-<commit>`. It holds no secrets, so it's public:
+
+```bash
+docker pull ghcr.io/haelai77/pennypinch-api:latest
+```
+
+Or build and run it yourself with Postgres:
+
 ```bash
 docker compose up -d --build
 ```
