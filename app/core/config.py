@@ -40,6 +40,24 @@ class Settings(BaseSettings):
     cf_access_aud: str = ""
     # The PIN that shows real amounts on the PennyPinch page (POST /api/reveal). Empty: never.
     reveal_pin: SecretStr = SecretStr("")
+    # The AI chat (POST /api/chat). Needs a key from aistudio.google.com/api-keys and the read-only
+    # login from scripts/create_analyst.py; without either the chat says it's off. The models are
+    # tried in order, best first: the first three allow 20 free requests a day each, the lite ones
+    # 500, and Gemma 14,400, but it's slow.
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_models: list[str] = [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemma-4-31b-it",
+    ]
+    analyst_database_url: SecretStr = SecretStr("")
+    # The chat for visitors (POST /api/public/chat), which can't reach the bank data. How many
+    # requests all of them together may make in a day. 0: off. In the UK and EU, Google's terms only
+    # allow opening it to other people on a paid key.
+    visitor_requests_a_day: int = 0
     # The frontend's origins: they may read the API from the browser (CORS), and GET /api/login may
     # send the browser back to them (no open redirect). JSON list in .env.
     frontend_origins: list[str] = ["http://localhost:5173", "https://leo-j-lai.dev"]

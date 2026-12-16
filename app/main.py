@@ -5,6 +5,7 @@ starts the background sync, and closes it all at shutdown.
 """
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -20,6 +21,8 @@ from app.core.logging import redact_query_strings
 from app.dependencies import build_truelayer_auth, get_trading212_client, new_http_client
 from app.integrations.truelayer import TrueLayerError, TrueLayerUnavailable
 from app.routers.accounts import router as accounts_router
+from app.routers.chat import public_router as public_chat_router
+from app.routers.chat import router as chat_router
 from app.routers.connections import CALLBACK_PATH
 from app.routers.connections import router as connections_router
 from app.routers.forecast import router as forecast_router
@@ -89,6 +92,8 @@ def create_app() -> FastAPI:
     logged-out visitors may see, and /health stays open for Docker's health check.
     """
     settings = get_settings()
+    logging.basicConfig()
+    logging.getLogger("app").setLevel(logging.INFO)
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
     # The page is served from another origin: let it, and nothing else, read the answers.
     app.add_middleware(
@@ -105,10 +110,12 @@ def create_app() -> FastAPI:
         portfolio_router,
         session_router,
         reveal_router,
+        chat_router,
     ):
         protected.include_router(router)
     app.include_router(protected)
     app.include_router(preview_router, prefix="/api/public")
+    app.include_router(public_chat_router, prefix="/api/public")
     app.add_api_route("/health", health, methods=["GET"])
     # Errors any endpoint can raise while using a bank connection.
     app.add_exception_handler(ReconnectRequired, _reconnect_required)

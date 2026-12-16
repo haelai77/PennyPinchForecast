@@ -10,6 +10,7 @@ import httpx
 from fastapi import Depends, Request
 
 from app.core.config import Settings, get_settings
+from app.integrations.gemini import GeminiClient
 from app.integrations.trading212 import Trading212Client
 from app.integrations.truelayer import TrueLayerAuthClient
 
@@ -51,3 +52,12 @@ def get_trading212_client(
     if not settings.trading212_api_key or not secret:
         return None
     return Trading212Client(http, settings.trading212_api_key, secret, settings.trading212_base_url)
+
+
+def get_gemini_client(
+    http: Annotated[httpx.AsyncClient, Depends(get_http_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> GeminiClient | None:
+    """A Gemini client if an API key is configured, else None (the chat is off)."""
+    key = settings.gemini_api_key.get_secret_value()
+    return GeminiClient(http, key, settings.gemini_models) if key else None

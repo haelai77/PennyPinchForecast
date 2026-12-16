@@ -83,6 +83,9 @@ os.environ.update(
     CF_ACCESS_AUD="",
     # No real PIN in tests; tests/test_reveal.py sets its own.
     REVEAL_PIN="",
+    # Never ask the real Gemini; tests/test_chat.py sets its own key and a fake reply.
+    GEMINI_API_KEY="",
+    ANALYST_DATABASE_URL="",
 )
 
 from app.core.config import get_settings  # noqa: E402
@@ -97,6 +100,7 @@ from app.dependencies import (  # noqa: E402
 from app.integrations.truelayer import TrueLayerAuthClient  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
+from scripts.create_analyst import create_analyst  # noqa: E402
 
 for cached in (get_settings, get_fernet, get_engine):
     cached.cache_clear()
@@ -156,6 +160,17 @@ def clean_tables() -> None:
         names = ", ".join(t.name for t in Base.metadata.sorted_tables)
         conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
     engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def analyst_url(test_database: None) -> Iterator[str]:
+    """The AI's read-only login, made by the real script under a name of this run's own."""
+    role = f"analyst_{TEST_DB_NAME}"
+    yield create_analyst(TEST_DB_URL_STR, role)
+    plain = make_url(TEST_DB_URL_STR).set(drivername="postgresql")
+    with psycopg.connect(plain.render_as_string(hide_password=False)) as conn:
+        conn.execute(f'DROP OWNED BY "{role}"')
+        conn.execute(f'DROP ROLE "{role}"')
 
 
 @pytest.fixture

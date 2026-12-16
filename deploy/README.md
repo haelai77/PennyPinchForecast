@@ -22,3 +22,14 @@ Only the private key, `~/pennypinch-backup-key.txt`, can open a backup. Keep a c
 2. Decrypt it: `age --decrypt -i ~/pennypinch-backup-key.txt -o backup.dump <file>.dump.age`
 3. Load it into an **empty** database: `pg_restore --no-owner --no-privileges --exit-on-error -d "<its URL>" backup.dump`
 4. Point `DATABASE_URL` at that database.
+
+## AI chat
+
+The chat stays off (503) until the VM's `.env` has both of these:
+
+- `GEMINI_API_KEY`: a free key from <https://aistudio.google.com/api-keys>.
+- `ANALYST_DATABASE_URL`: the read-only login. Once migration 0008 is live, run `uv run python -m scripts.create_analyst` on a PC with `DATABASE_URL` set to the live database, then copy the line it writes to `.env`.
+
+Visitors get a chat too, without the bank data, if `VISITOR_REQUESTS_A_DAY` is above 0. Google's terms only allow that on a paid key in the UK and EU.
+
+Backups leave logins out, so run the script again after a restore.

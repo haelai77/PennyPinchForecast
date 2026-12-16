@@ -7,6 +7,7 @@ A personal finance backend that syncs my UK bank accounts and investments, and f
 - **Syncs** first direct and Chase through TrueLayer open banking, and Trading 212 through its API.
 - **Forecasts** each day's total: recurring payments on their real dates plus everyday spending, with an 80% range, next to Chronos-2's own forecast.
 - **Values investments** at market price, from a rebuilt day-by-day history of the Trading 212 portfolio.
+- **Answers questions** in a chat that stays over every page of the site: Gemini writes the SQL, a read-only login that can't see bank tokens runs it, and it can chart the result or move the page to what it's describing.
 - **Serves** a small JSON API for the PennyPinch page on my portfolio site, behind Cloudflare Access. Visitors who aren't logged in get a preview with every amount, name and date removed.
 
 [![The balance so far, then 30 days forecast by the rules engine and Chronos-2, each with a shaded 80% range. Amounts are blurred.](docs/forecast.png)](https://leo-j-lai.dev/pennypinch)
@@ -34,6 +35,7 @@ The API never opens an inbound port: `cloudflared` dials out to Cloudflare, and 
 | Bank data | TrueLayer Data API (OAuth 2.0) | first direct and Chase; tokens refresh themselves, reconnects are flagged |
 | Investments | Trading 212 API, Yahoo Finance prices, Frankfurter exchange rates, OpenFIGI | Rebuilds the portfolio's value in pounds for every past day |
 | Forecasting | Rules engine (numpy) and Chronos-2 on ONNX Runtime | Chronos runs on CPU with no PyTorch, in about 290 MB of packages |
+| AI chat | Gemini 4 Hydrogen (free tier), then 3.8 and 3.6 Flash, Flash-Lite and Gemma 4 as each runs out or is slow to start | Writes SQL and charts from plain questions; asks Google not to keep the conversation |
 | Access | Cloudflare Tunnel and Access, PyJWT | No open ports and no login code of our own |
 | Tooling | uv, ruff, pytest, respx, Docker | Tests run against a throwaway Postgres and never touch a real bank |
 | CI and deploys | GitHub Actions, Oracle Run Command | Lint and test on every push; on `main`, build the arm64 image, push it to `ghcr.io/haelai77/pennypinch-api` and deploy it to the VM |
@@ -58,6 +60,8 @@ Every route is under `/api` and needs Cloudflare Access, except the public previ
 | `POST /api/portfolio/rebuild` | Rebuilds Trading 212's daily value history |
 | `GET /api/connections/truelayer/start` | Connects a bank through TrueLayer |
 | `POST /api/reveal` | Checks the PIN that shows real amounts on the page |
+| `POST /api/chat` | Asks the AI a question and streams its answer, the queries it ran, charts and page moves |
+| `POST /api/public/chat` | The same for visitors: a guide to the site that can't reach the bank data |
 | `GET /api/public/preview` | Open to everyone: the forecast's shape on a 0–1 scale, account shares and payment timing, with no amounts, names or dates |
 
 Details of each route are in [app/routers](app/routers/README.md). With the API running, interactive docs are at `/docs`.
@@ -71,6 +75,7 @@ uv sync
 docker compose up -d db
 uv run alembic upgrade head
 uv run python -m scripts.download_chronos   # optional: Chronos-2, about 480 MB
+uv run python -m scripts.create_analyst     # optional: the AI chat's read-only login (also needs GEMINI_API_KEY)
 uv run fastapi dev app/main.py
 ```
 
