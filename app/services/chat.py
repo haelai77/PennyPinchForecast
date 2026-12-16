@@ -142,8 +142,9 @@ async def answer(
             calls: list[dict[str, Any]] = []
             async for piece in gemini.reply(instructions, conversation + steps, tools):
                 match piece:
-                    case ModelPiece(model) if analyst_url:  # for the owner only
-                        yield {"type": "model", "model": model}
+                    case ModelPiece(model, again):
+                        name = {"model": model} if analyst_url else {}  # for the owner only
+                        yield {"type": "model", "again": again, **name}
                     case TextPiece(text):
                         yield {"type": "text", "text": text}
                     case CodePiece(code):

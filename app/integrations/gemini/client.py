@@ -39,9 +39,11 @@ Step = dict[str, Any]
 
 @dataclass
 class ModelPiece:
-    """Which model is writing this reply; comes first."""
+    """Which model is writing this reply; comes first. `again`: the one before it was cut off
+    part-way, so this starts the reply over and the pieces so far don't count."""
 
     model: str
+    again: bool = False
 
 
 @dataclass
@@ -97,13 +99,14 @@ class GeminiClient:
             "stream": True,
         }
         tries = self._tries()
+        cut_off = False
         for i, (model, patience) in enumerate(tries):
             started = False
             try:
                 async for piece in self._stream({"model": model, **body}, patience):
                     if not started:
                         logger.info("%s is answering", model)
-                        yield ModelPiece(model)
+                        yield ModelPiece(model, again=cut_off)
                     started = True
                     yield piece
                 return
@@ -113,8 +116,8 @@ class GeminiClient:
                 if exc.for_today:
                     rest = _seconds_to_reset()
                 _busy_until[model] = time.monotonic() + rest
-                # Half an answer is on the page already, or nothing is left to try: give up.
-                if started or i == len(tries) - 1:
+                cut_off = cut_off or started
+                if i == len(tries) - 1:
                     raise
 
     def _tries(self) -> list[tuple[str, float]]:

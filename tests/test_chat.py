@@ -259,7 +259,21 @@ async def test_it_leaves_a_model_that_keeps_it_queueing(
 async def test_the_owner_is_told_which_model_answered(client: httpx.AsyncClient) -> None:
     respx.post(URL).mock(side_effect=[httpx.Response(503), reply(says("Hi."))])
     response = await client.post("/api/chat", data={"question": "Why?"})
-    assert response.text.startswith('data: {"type": "model", "model": "spare"}')
+    assert response.text.startswith('data: {"type": "model", "again": false, "model": "spare"}')
+
+
+@pytest.mark.usefixtures("chat_on")
+@respx.mock
+async def test_a_reply_cut_off_part_way_is_started_over(client: httpx.AsyncClient) -> None:
+    cut_off = reply([*says("You sp"), {"event_type": "error"}])
+    respx.post(URL).mock(side_effect=[cut_off, reply(says("You spent £5."))])
+    response = await client.post("/api/chat", data={"question": "Why?"})
+    assert [json.loads(e.removeprefix("data: ")) for e in response.text.split("\n\n") if e] == [
+        {"type": "model", "again": False, "model": "best"},
+        {"type": "text", "text": "You sp"},
+        {"type": "model", "again": True, "model": "spare"},
+        {"type": "text", "text": "You spent £5."},
+    ]
 
 
 @pytest.mark.usefixtures("chat_on")
@@ -323,7 +337,8 @@ async def test_a_visitor_cannot_run_sql(client: httpx.AsyncClient) -> None:
 
     response = await ask_as_visitor(client)
 
-    assert response.text == 'data: {"type": "text", "text": "I can\'t."}\n\n'
+    start = 'data: {"type": "model", "again": false}\n\n'  # never says which model
+    assert response.text == start * 2 + 'data: {"type": "text", "text": "I can\'t."}\n\n'
     first, second = (json.loads(c.request.content) for c in gemini.calls)
     offered = {tool.get("name", tool["type"]) for tool in first["tools"]}
     assert offered.isdisjoint({"run_sql", "show_chart", "show_transaction", "code_execution"})
