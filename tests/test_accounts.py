@@ -1,10 +1,12 @@
-"""GET /accounts lists each account with its bank and newest balance."""
+"""GET /accounts lists each account with its bank, newest balance and recent balances."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
-from tests.seed import add_account, add_balance
+from app.models import PortfolioValue
+from tests.seed import add_account, add_balance, add_transactions
 
 pytestmark = pytest.mark.anyio
 
@@ -26,3 +28,40 @@ async def test_each_account_shows_its_newest_balance(client, session):
     assert by_id[current]["bank"] == "first direct"
     assert by_id[current]["last_synced_at"] is not None
     assert by_id[savings]["balance"] is None
+
+
+async def test_past_bank_balances_undo_what_was_booked_since(client, session):
+    account = await add_account(session, synced_at=T)
+    await add_balance(session, account, "100.00", T)
+    ago = [T - timedelta(days=n) for n in (0.5, 3, 20, 40)]
+    await add_transactions(session, account, *zip(ago, ["-1", "-10", "50", "999"], strict=True))
+    await add_transactions(session, account, (ago[0], "-5"), pending=True)  # not in the balance
+
+    [found] = (await client.get("/api/accounts")).json()
+
+    past = {name: value and Decimal(value) for name, value in found["past"].items()}
+    assert past == {"day": 101, "week": 111, "month": 61, "year": None}
+
+
+async def test_past_investment_values_are_the_recorded_ones(client, session):
+    account = await add_account(session, synced_at=T, kind="investment")
+    await add_balance(session, account, "100.00", T)
+    await add_balance(session, account, "90.00", T - timedelta(days=1, hours=5))
+    await add_balance(session, account, "80.00", T - timedelta(days=12))  # too old for a week ago
+    month_ago = (T - timedelta(days=31)).date()  # the day before is near enough
+    session.add(PortfolioValue(account_id=account, day=month_ago, value=Decimal(70), cash=0))
+    await session.commit()
+
+    [found] = (await client.get("/api/accounts")).json()
+
+    assert found["past"] == {"day": "90.0000", "week": None, "month": "70.0000", "year": None}
+
+
+async def test_an_account_opened_this_year_held_nothing_a_year_ago(client, session):
+    account = await add_account(session, synced_at=T)
+    await add_balance(session, account, "100.00", T)
+    await add_transactions(session, account, (T - timedelta(days=60), "100"))
+
+    [found] = (await client.get("/api/accounts")).json()
+
+    assert Decimal(found["past"]["year"]) == 0

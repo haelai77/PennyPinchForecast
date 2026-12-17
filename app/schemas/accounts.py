@@ -14,6 +14,15 @@ class BalanceOut(BaseModel):
     as_of: datetime
 
 
+class PastBalances(BaseModel):
+    """An account's balance a day, week, month and year before its last sync, where known."""
+
+    day: Decimal | None = None
+    week: Decimal | None = None
+    month: Decimal | None = None
+    year: Decimal | None = None
+
+
 class AccountOut(BaseModel):
     """One account as the API returns it."""
 
@@ -25,3 +34,4 @@ class AccountOut(BaseModel):
     currency: str
     balance: BalanceOut | None  # the newest snapshot; None before the first sync
     last_synced_at: datetime | None
+    past: PastBalances

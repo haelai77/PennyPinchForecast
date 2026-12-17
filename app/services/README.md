@@ -13,6 +13,7 @@ Steps that combine repositories and integrations, and own their transactions.
 | `chat.py` | `answer()`: the AI chat's loop. Sends the question to Gemini with its instructions and tools, runs the tools it asks for (SQL, charts, opening and moving pages), sends the results back and repeats until it answers, at most 8 times. For a click or typing it stops and the browser asks again with what happened, at most 10 per question. For a visitor it has no database login and only the tools for getting round the site. |
 | `chat_prompts.py` | What the AI is told: `OWNER` (the page and the bank data) and `GUIDE` (for visitors: about Leo and the site). |
 | `portfolio.py` | `rebuild_trading212()`: Trading 212 only reports today's value, so it replays every order, dividend and cash movement into daily holdings, prices them (Yahoo closes, ECB rates), stores one value per day in `portfolio_values`, and reports today's rebuilt value next to the live one plus any holdings that don't match. |
+| `past_balances.py` | `past_balances()`: an account's balance a day, a week, 30 days and a year before its last sync, for the changes on the page. Bank accounts work back from the newest balance through booked transactions, as far as those go; investments use the value recorded at the time, or the rebuilt daily one. |
 | `summary.py` | `monthly_summary()`: a month's balance, money in and out, and spending by category, per currency (never summed across currencies). Pending transactions count: the money is already spent. |
 
 ## Sync, step by step

@@ -6,7 +6,7 @@ Routers group related HTTP endpoints and are registered in `app/main.py`. Every 
 | --- | --- |
 | `__init__.py` | Marks this directory as a Python package. |
 | `connections.py` | Starts TrueLayer authorisation, validates the returning callback and stores encrypted tokens in Postgres (one connection per bank). |
-| `accounts.py` | `GET /api/accounts`: each account with its bank and newest balance. |
+| `accounts.py` | `GET /api/accounts`: each account with its bank, newest balance, and balance a day, a week, 30 days and a year ago. |
 | `transactions.py` | `GET /api/transactions`: newest first; filter by `account_id`, `from`/`to` (inclusive dates) and `include_pending`; `limit` up to 200; keyset paging with an opaque `next_cursor`. |
 | `summary.py` | `GET /api/summary?month=YYYY-MM`: per currency, balance, money in, money out, net and spending by category (pending included). |
 | `forecast.py` | `GET /api/forecast?days=30&currency=GBP`: daily predicted net worth across accounts (Trading 212 at market value, today's prices held flat ahead; `market_gain` says how much of the start is investment gain), the recurring payments behind it, the lowest point and whether it goes below zero, plus `chronos` (Chronos-2's median and 80% range) when the model file is installed, `history` (the actual total for up to a year before, for the chart), and `synced_at` (when any connection last synced). Each `scheduled` payment is on the day the line moves it to (pay due at a weekend arrives the Friday before) and carries its `category`, TrueLayer's payment type. Cached until the next sync. 404 before the first sync. |

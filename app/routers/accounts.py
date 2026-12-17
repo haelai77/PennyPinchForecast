@@ -1,4 +1,4 @@
-"""GET /accounts: every synced account with its bank and newest balance."""
+"""GET /accounts: every synced account with its bank and newest and recent balances."""
 
 from typing import Annotated
 
@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_session
 from app.repositories import accounts as accounts_repo
 from app.schemas.accounts import AccountOut, BalanceOut
+from app.services.past_balances import past_balances
 
 router = APIRouter(tags=["Accounts"])
 
@@ -16,7 +17,7 @@ router = APIRouter(tags=["Accounts"])
 async def list_accounts(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[AccountOut]:
-    """List every account with its bank, newest balance and last sync time."""
+    """List every account with its bank, newest and recent balances, and last sync time."""
     rows = await accounts_repo.list_accounts(session)
     return [
         AccountOut(
@@ -36,6 +37,7 @@ async def list_accounts(
                 else None
             ),
             last_synced_at=row.last_synced_at,
+            past=await past_balances(session, row),
         )
         for row in rows
     ]
