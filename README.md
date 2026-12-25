@@ -10,9 +10,9 @@ A personal finance backend that syncs my UK bank accounts and investments, and f
 - **Answers questions** in a chat that stays over every page of the site: Gemini writes the SQL, a read-only login that can't see bank tokens runs it, and it can chart the result or move the page to what it's describing.
 - **Serves** a small JSON API for the PennyPinch page on my portfolio site, behind Cloudflare Access. Visitors who aren't logged in get a preview with every amount, name and date removed.
 
-[![The balance so far, then 30 days forecast by the rules engine and Chronos-2, each with a shaded 80% range. Amounts are blurred.](docs/forecast.png)](https://leo-j-lai.dev/pennypinch)
+[![The balance so far, then 30 days forecast by the rules engine and Chronos-2, each with a shaded 80% range. Amounts are blurred.](docs/forecast.png)](https://leo-j-lai.dev/projects/pennypinch)
 
-*The [live page](https://leo-j-lai.dev/pennypinch), with amounts hidden.*
+*The [live page](https://leo-j-lai.dev/projects/pennypinch), with amounts hidden.*
 
 ## How it fits together
 
@@ -130,4 +130,4 @@ docker compose --profile tunnel up -d
 
 ## Status
 
-Built: bank and Trading 212 sync, the read API, both forecasts, the Docker image, Cloudflare Tunnel and Access, the public preview, CI, and automatic deploys to an Oracle Cloud VM with a Neon Postgres database. It's live behind the [PennyPinch page](https://leo-j-lai.dev/pennypinch). The database is backed up every night, encrypted ([how to restore](deploy/README.md#restore)). Next: an uptime check.
+Built: bank and Trading 212 sync, the read API, both forecasts, the Docker image, Cloudflare Tunnel and Access, the public preview, CI, and automatic deploys to an Oracle Cloud VM with a Neon Postgres database. It's live behind the [PennyPinch page](https://leo-j-lai.dev/projects/pennypinch). The database is backed up every night, encrypted ([how to restore](deploy/README.md#restore)). Next: an uptime check.
