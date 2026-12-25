@@ -57,6 +57,28 @@ async def test_past_investment_values_are_the_recorded_ones(client, session):
     assert found["past"] == {"day": "90.0000", "week": None, "month": "70.0000", "year": None}
 
 
+@pytest.mark.parametrize("bank_behind", [0, 8], ids=["synced-together", "bank-synced-earlier"])
+@pytest.mark.parametrize("moved_ago", [20, 25, 28], ids=["since", "after-the-record", "before"])
+async def test_moving_money_into_investments_leaves_the_total_alone(
+    client, session, bank_behind, moved_ago
+):
+    moved = T - timedelta(hours=moved_ago)
+    bank_synced = T - timedelta(hours=bank_behind)
+    bank = await add_account(session, name="Bank", synced_at=bank_synced)
+    await add_balance(session, bank, "1000", bank_synced)
+    await add_transactions(session, bank, (T - timedelta(days=300), "3000"), (moved, "-2000"))
+    shares = await add_account(session, name="Invest", synced_at=T, kind="investment")
+    recorded = T - timedelta(hours=26)  # the last value recorded before a day ago
+    await add_balance(session, shares, "10000" if moved > recorded else "12000", recorded)
+    await add_balance(session, shares, "12000", T)
+    await add_transactions(session, shares, (moved, "2000"))
+    await add_transactions(session, shares, (T - timedelta(hours=24.5), "-500"), category="TRADE")
+
+    accounts = (await client.get("/api/accounts")).json()
+
+    assert sum(Decimal(a["past"]["day"]) for a in accounts) == 13000
+
+
 async def test_an_account_opened_this_year_held_nothing_a_year_ago(client, session):
     account = await add_account(session, synced_at=T)
     await add_balance(session, account, "100.00", T)

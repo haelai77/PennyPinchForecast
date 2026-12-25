@@ -19,6 +19,7 @@ async def list_accounts(
 ) -> list[AccountOut]:
     """List every account with its bank, newest and recent balances, and last sync time."""
     rows = await accounts_repo.list_accounts(session)
+    newest_sync = max((r.last_synced_at for r in rows if r.last_synced_at), default=None)
     return [
         AccountOut(
             id=row.account.id,
@@ -37,7 +38,7 @@ async def list_accounts(
                 else None
             ),
             last_synced_at=row.last_synced_at,
-            past=await past_balances(session, row),
+            past=await past_balances(session, row, newest_sync),
         )
         for row in rows
     ]

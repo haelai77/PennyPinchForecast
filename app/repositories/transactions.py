@@ -202,14 +202,16 @@ async def booked_since(
     session: AsyncSession, account_id: int, moments: Sequence[datetime]
 ) -> tuple[datetime | None, list[Decimal]]:
     """When the account's first transaction was booked, and the net money booked after each of these
-    moments, in the same order."""
+    moments, in the same order. Trades are left out: they don't change what an account is worth."""
     sums = [
         func.coalesce(func.sum(Transaction.amount).filter(Transaction.booked_at > at), 0)
         for at in moments
     ]
     rows = await session.execute(
         select(func.min(Transaction.booked_at), *sums).where(
-            Transaction.account_id == account_id, Transaction.is_pending.is_(False)
+            Transaction.account_id == account_id,
+            Transaction.is_pending.is_(False),
+            _NOT_A_TRADE,
         )
     )
     first, *moved = rows.one()

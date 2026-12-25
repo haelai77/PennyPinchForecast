@@ -1,7 +1,8 @@
 """Balance snapshots: one row per (account, as_of). Takes plain values and doesn't commit."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -36,10 +37,10 @@ async def add_balance_snapshot(
 
 async def balance_at(
     session: AsyncSession, account_id: int, at: datetime, reach: timedelta
-) -> Decimal | None:
+) -> BalanceSnapshot | None:
     """The newest balance recorded by `at`, unless it was more than `reach` old by then."""
     return await session.scalar(
-        select(BalanceSnapshot.current)
+        select(BalanceSnapshot)
         .where(
             BalanceSnapshot.account_id == account_id,
             BalanceSnapshot.as_of <= at,
@@ -48,3 +49,18 @@ async def balance_at(
         .order_by(BalanceSnapshot.as_of.desc())
         .limit(1)
     )
+
+
+async def balances_after(
+    session: AsyncSession, account_id: int, day: date
+) -> Sequence[BalanceSnapshot]:
+    """The account's balances recorded after `day` (in UTC), oldest first."""
+    rows = await session.scalars(
+        select(BalanceSnapshot)
+        .where(
+            BalanceSnapshot.account_id == account_id,
+            BalanceSnapshot.as_of >= datetime.combine(day + timedelta(days=1), time(), UTC),
+        )
+        .order_by(BalanceSnapshot.as_of)
+    )
+    return rows.all()

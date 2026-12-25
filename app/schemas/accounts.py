@@ -15,7 +15,7 @@ class BalanceOut(BaseModel):
 
 
 class PastBalances(BaseModel):
-    """An account's balance a day, week, month and year before its last sync, where known."""
+    """An account's balance a day, week, month and year before the newest sync, where known."""
 
     day: Decimal | None = None
     week: Decimal | None = None

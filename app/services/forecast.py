@@ -26,6 +26,7 @@ from app.forecasting.chronos import Chronos2
 from app.forecasting.series import AccountHistory, Txn, daily_balances, total_daily_balances
 from app.models import AccountKind
 from app.repositories import accounts as accounts_repo
+from app.repositories import balance_snapshots as balances_repo
 from app.repositories import connections as connections_repo
 from app.repositories import forecast_cache as forecast_cache_repo
 from app.repositories import portfolio_values as portfolio_repo
@@ -85,11 +86,9 @@ async def load_account_histories(session: AsyncSession, currency: str) -> list[A
 async def market_gains(session: AsyncSession, currency: str) -> dict[date, Decimal]:
     """Per day, how much the investment accounts are worth above the money moved into them.
 
-    From the first money moved in (no gain before the account existed). Past days use the stored
-    daily values (POST /portfolio/rebuild), today the newest balance. A day without a stored
-    value keeps the gain of the day before, except days after the last stored value (all of them,
-    before any rebuild): those take today's gain, so the forecast starts at what the accounts are
-    worth now even when the stored values are behind or missing.
+    From the first money moved in (no gain before the account existed). Days up to the last rebuild
+    (POST /portfolio/rebuild) use its stored values, and later days the last balance synced that
+    day. A later day without a sync takes the gain of the next day that has one.
     """
     gains: dict[date, Decimal] = defaultdict(Decimal)
     for row in await accounts_repo.list_accounts(session):
@@ -100,28 +99,32 @@ async def market_gains(session: AsyncSession, currency: str) -> dict[date, Decim
             or not row.balance
         ):
             continue
-        txns = [
-            Txn(booked_at.date(), amount, description, category)
-            for _, booked_at, amount, description, category in (
-                await transactions_repo.booked_for_accounts(session, [account.id])
-            )
-        ]
+        booked = await transactions_repo.booked_for_accounts(session, [account.id])
+        txns = [Txn(t.booked_at.date(), t.amount, t.description, t.category) for t in booked]
         today = row.balance.as_of.date()
-        values = {
+        stored = {
             v.day: v.value
             for v in await portfolio_repo.list_values(session, account.id, None, today)
         }
-        first_day = min([t.day for t in txns] + [*values, today])
-        last_stored = max(values, default=first_day - timedelta(days=1))
-        values[today] = row.balance.current
+        first_day = min([t.day for t in txns] + [*stored, today])
+        last_stored = max(stored, default=first_day - timedelta(days=1))
         paid_in_now = sum((t.amount for t in txns), Decimal(0))
-        gain_today = row.balance.current - paid_in_now
+        paid_in = daily_balances(txns, paid_in_now, today, first_day)
+
+        known = {day: value - paid_in[day] for day, value in stored.items()}
+        for synced in await balances_repo.balances_after(session, account.id, last_stored):
+            paid_in_then = sum(
+                (t.amount for t in booked if t.booked_at <= synced.as_of), Decimal(0)
+            )
+            known[synced.as_of.date()] = synced.current - paid_in_then
+        known[today] = row.balance.current - paid_in_now
+
         gain = Decimal(0)
-        for day, paid_in in daily_balances(txns, paid_in_now, today, first_day).items():
+        for day in paid_in:
             if day > last_stored:
-                gain = gain_today
-            elif day in values:
-                gain = values[day] - paid_in
+                gain = known[min(d for d in known if d >= day)]
+            else:
+                gain = known.get(day, gain)
             gains[day] += gain
     return dict(gains)
 
@@ -147,7 +150,7 @@ async def forecast_total(session: AsyncSession, days: int, currency: str) -> For
     band = methods.error_band(txns, balances, as_of, days)
     # Forecast on cash, then show net worth: add each day's investment gain on top.
     gains = await market_gains(session, currency)
-    gain = _gain_on(gains, as_of)  # held flat into the future
+    gain = gains[max(gains)] if gains else Decimal(0)  # today's, held flat into the future
 
     points = []
     for h, cash in enumerate(forecast.balances, start=1):
@@ -236,7 +239,7 @@ def to_preview(forecast: ForecastOut) -> ForecastPreviewOut:
 
 # Stored with each cached forecast. Raise it when the maths or the shape of a forecast changes, so
 # forecasts computed by older code are worked out again rather than served.
-CACHE_FORMAT = 3
+CACHE_FORMAT = 4
 
 
 async def cached_forecast(session: AsyncSession, days: int, currency: str) -> ForecastOut:

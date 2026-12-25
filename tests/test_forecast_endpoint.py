@@ -117,6 +117,29 @@ async def test_the_forecast_shows_net_worth_with_investments_at_market_value(cli
     assert float(body["starting_balance"]) == by_day["2026-11-29"]
 
 
+async def test_recent_history_follows_the_investment_values_synced_each_day(client, session):
+    bank = await add_account(session)
+    await add_balance(session, bank, "1000", AS_OF)
+    await add_transactions(session, bank, (on(6, 1), "1000"))
+    shares = await add_account(session, bank="Trading 212", name="Invest", kind="investment")
+    await add_transactions(session, shares, (on(10, 1), "500"), (on(11, 28), "100"))
+    session.add(PortfolioValue(account_id=shares, day=on(11, 20).date(), value=600, cash=0))
+    await add_balance(session, shares, "590", on(11, 27))
+    await add_balance(
+        session, shares, "580", on(11, 27) + timedelta(hours=6)
+    )  # the day's last wins
+    await add_balance(session, shares, "720", on(11, 29))  # £100 of the rise was paid in
+    await add_balance(session, shares, "750", AS_OF)
+
+    body = (await client.get("/api/forecast")).json()
+
+    by_day = {d["day"]: float(d["balance"]) for d in body["history"]}
+    recent = [by_day[f"2026-11-{day}"] for day in (20, 26, 27, 28, 29)]
+    # The 26th and 28th had no sync, so they take the gain of the day after.
+    assert recent == [1600, 1580, 1580, 1720, 1720]
+    assert float(body["starting_balance"]) == 1750
+
+
 async def test_the_forecast_starts_at_todays_worth_when_the_bank_data_is_a_day_behind(
     client, session
 ):
