@@ -223,7 +223,7 @@ async def _run_tool(analyst_url: str, call: dict[str, Any]) -> tuple[list[Part],
                 points = _points(result, args.get("x"), args.get("y"))
                 return [_query(sql), chart | {"points": points}], _as_json(result), False
             case "open_page", {"path": str(path)}:
-                return [{"type": "page", "show": "page", "path": path}], "Opened.", False
+                return [{"type": "page", "show": "page", "path": path}], f"Opened {path}.", False
             case "show_dates", {"start": start, "end": end}:
                 first, last = date.fromisoformat(start), date.fromisoformat(end)
                 dates = {"from": first.isoformat(), "to": last.isoformat()}
@@ -241,7 +241,7 @@ def _run_guide_tool(call: dict[str, Any]) -> tuple[list[Part], Any, bool]:
     """The same for a visitor. Has no login, so no tool call can reach the owner's data."""
     match call["name"], call["arguments"]:
         case "open_page", {"path": str(path)}:
-            return [{"type": "page", "show": "page", "path": path}], "Opened.", False
+            return [{"type": "page", "show": "page", "path": path}], f"Opened {path}.", False
         case "ask_for_pin", _:
             return [{"type": "pin"}], "The button is under your answer. Say it's private.", False
     return [], "There is no such tool, or its arguments are wrong.", True
