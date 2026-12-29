@@ -50,7 +50,7 @@ Both were chosen by backtest: a 30-day forecast from every week since mid-2022, 
 
 ## API
 
-Every route is under `/api` and needs Cloudflare Access, except the public preview.
+Every route is under `/api` and needs Cloudflare Access, except those under `/api/public`.
 
 | Route | What it does |
 | --- | --- |
@@ -63,6 +63,9 @@ Every route is under `/api` and needs Cloudflare Access, except the public previ
 | `POST /api/chat` | Asks the AI a question and streams its answer, the queries it ran, charts and page moves |
 | `POST /api/public/chat` | The same for visitors: a guide to the site that can't reach the bank data |
 | `GET /api/public/preview` | Open to everyone: the forecast's shape on a 0–1 scale, account shares and payment timing, with no amounts, names or dates |
+| `GET /api/goals`, `/api/goals/plan`, `POST /api/goals/ticks` | My goals for the year and how they're going, the coming week as a file, and ticking things off |
+| `GET /api/public/goals` | Open to everyone: the goals I share, with totals only |
+| `GET /api/session` | Whether this browser is logged in |
 
 Details of each route are in [app/routers](app/routers/README.md). With the API running, interactive docs are at `/docs`.
 
@@ -76,6 +79,7 @@ docker compose up -d db
 uv run alembic upgrade head
 uv run python -m scripts.download_chronos   # optional: Chronos-2, about 480 MB
 uv run python -m scripts.create_analyst     # optional: the AI chat's read-only login (also needs GEMINI_API_KEY)
+uv run python -m scripts.load_goals data/goals-2027.json   # optional: the goals page's plan (private, not in Git)
 uv run fastapi dev app/main.py
 ```
 
@@ -125,7 +129,7 @@ docker compose --profile tunnel up -d
 | [app/](app/README.md) | The application, split by layer: routers, schemas, services, repositories, models, plus forecasting, portfolio maths and the TrueLayer, Trading 212 and market-data clients |
 | [alembic/](docs/database/README.md#schema-migrations) | Database migrations |
 | `tests/` | pytest suite; external services are faked with respx |
-| `scripts/` | Downloading Chronos-2, and the forecast backtest |
+| `scripts/` | Downloading Chronos-2, the forecast backtest, the AI chat's login, and loading the goals |
 | [docs/](docs/README.md) | Research, plans, the bank connection flow and the deployment architecture |
 
 ## Status

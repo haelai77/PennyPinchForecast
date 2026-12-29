@@ -59,6 +59,24 @@ def test_upgrade_from_0001_with_an_existing_connection_row(scratch):
         assert conn.execute("SELECT count(*) FROM connections").fetchone() == (0,)
 
 
+def test_the_goals_tables_come_and_go_on_their_own(scratch):
+    """0009 can be undone with goals and ticks in it, and leaves the bank data alone."""
+    config, url = scratch
+    command.upgrade(config, "head")
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute("INSERT INTO goal_plans (year, plan) VALUES (2027, '{}')")
+        conn.execute("INSERT INTO goal_ticks VALUES (2027, 'garden-water', '2027-06-16')")
+        conn.execute("INSERT INTO oauth_attempts (state_hash, expires_at) VALUES ('x', now())")
+
+    command.downgrade(config, "0008")
+    command.upgrade(config, "head")
+
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT count(*) FROM goal_plans").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM goal_ticks").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM oauth_attempts").fetchone() == (1,)
+
+
 def test_unique_constraints_are_named_after_all_their_columns(scratch):
     config, url = scratch
     command.upgrade(config, "head")

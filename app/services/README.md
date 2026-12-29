@@ -15,6 +15,8 @@ Steps that combine repositories and integrations, and own their transactions.
 | `portfolio.py` | `rebuild_trading212()`: Trading 212 only reports today's value, so it replays every order, dividend and cash movement into daily holdings, prices them (Yahoo closes, ECB rates), stores one value per day in `portfolio_values`, and reports today's rebuilt value next to the live one plus any holdings that don't match. |
 | `past_balances.py` | `past_balances()`: an account's balance a day, a week, 30 days and a year before the newest sync (one moment for every account, so transfers cancel out), for the changes on the page. Bank accounts work back from the newest balance through booked transactions, as far as those go; investments use the value recorded at the time, or the rebuilt daily one. |
 | `summary.py` | `monthly_summary()`: a month's balance, money in and out, and spending by category, per currency (never summed across currencies). Pending transactions count: the money is already spent. |
+| `goals.py` | The goals page: `my_goals()`, `public_goals()` (visible areas only), `tick()` and `save_plan()`. `Tracker` does the counting: the rings, how steady each habit is over four weeks, and `week_plan()`, the download. Nothing is ever reset: a tick is stored under the first day of the period it covers, so a new day, week or month starts with none. |
+| `goal_periods.py` | What a goal's timing means ("Weekly", "By June", "Monthly, from April"), its last day, and the period a day falls in. An unknown wording is refused. |
 
 ## Sync, step by step
 

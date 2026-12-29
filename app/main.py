@@ -26,9 +26,12 @@ from app.routers.chat import router as chat_router
 from app.routers.connections import CALLBACK_PATH
 from app.routers.connections import router as connections_router
 from app.routers.forecast import router as forecast_router
+from app.routers.goals import public_router as public_goals_router
+from app.routers.goals import router as goals_router
 from app.routers.portfolio import router as portfolio_router
 from app.routers.preview import router as preview_router
 from app.routers.reveal import router as reveal_router
+from app.routers.session import public_router as public_session_router
 from app.routers.session import router as session_router
 from app.routers.summary import router as summary_router
 from app.routers.sync import router as sync_router
@@ -111,11 +114,14 @@ def create_app() -> FastAPI:
         session_router,
         reveal_router,
         chat_router,
+        goals_router,
     ):
         protected.include_router(router)
     app.include_router(protected)
     app.include_router(preview_router, prefix="/api/public")
     app.include_router(public_chat_router, prefix="/api/public")
+    app.include_router(public_goals_router, prefix="/api/public")
+    app.include_router(public_session_router, prefix="/api/public")
     app.add_api_route("/health", health, methods=["GET"])
     # Errors any endpoint can raise while using a bank connection.
     app.add_exception_handler(ReconnectRequired, _reconnect_required)

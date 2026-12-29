@@ -63,6 +63,17 @@ def require_access(
         raise HTTPException(403, "Invalid Cloudflare Access token.") from exc
 
 
+def require_own_site(
+    settings: Annotated[Settings, Depends(get_settings)],
+    origin: Annotated[str | None, Header()] = None,
+) -> None:
+    """Refuse a change sent from a page on another website, which would carry my login too.
+
+    CORS only stops such a page reading the answer. Browsers always say where a POST comes from."""
+    if origin is not None and origin not in settings.frontend_origins:
+        raise HTTPException(403, "Only the site itself may do this.")
+
+
 @lru_cache
 def _key_set(team: str) -> jwt.PyJWKClient:
     """Cloudflare's published public keys for the team. Cached; fetched again for an unknown kid."""

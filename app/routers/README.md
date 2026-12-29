@@ -15,6 +15,8 @@ Routers group related HTTP endpoints and are registered in `app/main.py`. Every 
 | `chat.py` | `POST /api/chat` (form fields `question`, `history` and `page`, the last two as JSON): streams the AI's answer as server-sent events, one JSON object each: `model` (which one is answering), `text`, `query`, `code`, `chart`, `image`, `page` (something for the page to show), `act` (clicks and typing for the browser to do, then ask again with `steps` and `results`) or `error`. 503 without `GEMINI_API_KEY` and `ANALYST_DATABASE_URL`. Also `POST /api/public/chat`, the same for visitors (no login): no data tools, a `pin` event when they ask about money, limits per visitor and per day, and off (503) unless `VISITOR_REQUESTS_A_DAY` is set. |
 | `portfolio.py` | `POST /api/portfolio/rebuild` rebuilds the Trading 212 daily value history (409 before the first sync, 502 if a data source fails); `GET /api/portfolio/history?from&to` returns it, oldest first. |
 | `sync.py` | `POST /api/sync`: syncs every connected bank, then Trading 212 if an API key is set, and returns one result each (`synced`, `reconnect_required`, `unavailable` or `failed`). Then refreshes the cached default forecast (a failure there is logged, not returned). |
+| `goals.py` | `GET /api/goals`: my goals for the year, what's ticked, and the progress rings with what's behind them. `POST /api/goals/ticks` (form fields `action`, `day`, `done`): ticks or unticks an action for today or yesterday and returns the new progress; 422 for any other day or an unknown action, 403 from another website's page. `GET /api/goals/plan`: the coming week as a file, for an AI to plan a calendar from. `GET /api/public/goals` (no login): the visible areas and the rings' totals over those alone; a private area is only its public name and character, and nothing says when anything was done. The day is the UK's. 404 until a plan is loaded. |
+| `session.py` | `GET /api/session`, `GET /api/login` and `GET /api/public/return`: see [Session](#session). |
 
 `GET /api/connections/truelayer/start?bank=ob-first-direct` (or `ob-chase`) opens that bank's TrueLayer consent page directly; only these two banks are supported. Chase isn't listed in TrueLayer's picker and approves only in its mobile app, so start Chase on a phone. `GET /api/connections/truelayer/callback` receives the code and state after bank approval.
 
@@ -36,4 +38,6 @@ The callback endpoint then triggers to backend to consume the oauth code + state
 
 ## Session
 
-`GET /api/login?next=<frontend page>` sits behind Cloudflare Access, so reaching it means the browser just signed in; it redirects (303) back to `next`. `next` must be on one of `FRONTEND_ORIGINS` (scheme and host exact), so it can't be used as an open redirect.
+`GET /api/session` answers 204 if the browser is logged in; Access answers for it if not.
+
+`GET /api/login?next=<frontend page>` sits behind Cloudflare Access, so reaching it means the browser just signed in; it redirects (303) back to `next`. `next` must be on one of `FRONTEND_ORIGINS` (scheme and host exact), so it can't be used as an open redirect. `GET /api/public/return?next=` does the same with no login, for the way back after logging out.
