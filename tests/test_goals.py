@@ -199,11 +199,12 @@ async def test_the_newest_year_is_shown(
     assert (await client.get("/api/goals")).json()["goal"] == "A new year"
 
 
-async def test_the_download(client: AsyncClient, goals: None) -> None:
-    """On a Wednesday it plans the week from next Monday, and is named after it."""
+async def test_the_week_plan(client: AsyncClient, goals: None) -> None:
+    """On a Wednesday it plans the week from next Monday. It opens in the browser."""
     response = await client.get("/api/goals/plan")
-    name = response.headers["content-disposition"]
-    assert name == 'attachment; filename="goals-week-2027-06-21.json"'
+    shown = response.headers["content-disposition"]
+    assert shown == 'inline; filename="goals-week-2027-06-21.json"'
+    assert response.headers["content-type"] == "application/json; charset=utf-8"
     body = response.json()
     assert body["plan_for"] == {"from": "2027-06-21", "to": "2027-06-27"}
     assert len(body["areas"]) == 8 and all(len(a["actions"]) == 8 for a in body["areas"])

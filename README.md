@@ -63,7 +63,7 @@ Every route is under `/api` and needs Cloudflare Access, except those under `/ap
 | `POST /api/chat` | Asks the AI a question and streams its answer, the queries it ran, charts, page moves and the pages it wants to read |
 | `POST /api/public/chat` | The same for visitors: a guide to the site that can't reach the bank data |
 | `GET /api/public/preview` | Open to everyone: the forecast's shape on a 0–1 scale, account shares and payment timing, with no amounts, names or dates |
-| `GET /api/goals`, `/api/goals/plan`, `POST /api/goals/ticks` | My goals for the year and how they're going, the coming week as a file, and ticking things off |
+| `GET /api/goals`, `/api/goals/plan`, `POST /api/goals/ticks` | My goals for the year and how they're going, the coming week as JSON, and ticking things off |
 | `GET /api/public/goals` | Open to everyone: the goals I share, with totals only |
 | `GET /api/session` | Whether this browser is logged in |
 
