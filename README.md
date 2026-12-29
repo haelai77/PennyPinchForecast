@@ -60,7 +60,7 @@ Every route is under `/api` and needs Cloudflare Access, except those under `/ap
 | `POST /api/portfolio/rebuild` | Rebuilds Trading 212's daily value history |
 | `GET /api/connections/truelayer/start` | Connects a bank through TrueLayer |
 | `POST /api/reveal` | Checks the PIN that shows real amounts on the page |
-| `POST /api/chat` | Asks the AI a question and streams its answer, the queries it ran, charts and page moves |
+| `POST /api/chat` | Asks the AI a question and streams its answer, the queries it ran, charts, page moves and the pages it wants to read |
 | `POST /api/public/chat` | The same for visitors: a guide to the site that can't reach the bank data |
 | `GET /api/public/preview` | Open to everyone: the forecast's shape on a 0–1 scale, account shares and payment timing, with no amounts, names or dates |
 | `GET /api/goals`, `/api/goals/plan`, `POST /api/goals/ticks` | My goals for the year and how they're going, the coming week as a file, and ticking things off |

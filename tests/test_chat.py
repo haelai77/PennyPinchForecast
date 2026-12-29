@@ -76,6 +76,11 @@ def reply(events: list[dict[str, Any]]) -> httpx.Response:
     return httpx.Response(200, text=body + "event: done\ndata: [DONE]\n\n")
 
 
+def offered(request: httpx.Request) -> set[str]:
+    """The tools the AI was given."""
+    return {tool.get("name", tool["type"]) for tool in json.loads(request.content)["tools"]}
+
+
 async def ask(client: httpx.AsyncClient, **form: str) -> list[dict[str, Any]]:
     """Ask a question and return the parts of the answer, without the model's name."""
     response = await client.post("/api/chat", data={"question": "Why?", **form})
@@ -183,8 +188,55 @@ async def test_after_ten_actions_it_can_only_answer(client: httpx.AsyncClient) -
     click = {"type": "function_call", "id": "c", "name": "click", "arguments": {"number": 1}}
     parts = await ask(client, steps=json.dumps([click] * 10))
     assert parts == [{"type": "text", "text": "I stopped there."}]  # its extra click is refused
-    tools = json.loads(gemini.calls[0].request.content)["tools"]
-    assert "click" not in [tool.get("name") for tool in tools]
+    assert "click" not in offered(gemini.calls[0].request)
+
+
+SITE = {"open": {"path": "/", "text": "Hello"}, "pages": [{"path": "/cv"}], "read": []}
+
+
+@pytest.mark.usefixtures("chat_on")
+@respx.mock
+async def test_reading_pages_is_handed_to_the_browser(client: httpx.AsyncClient) -> None:
+    gemini = respx.post(URL).mock(
+        side_effect=[reply(calls("read_pages", paths=["/cv", "/projects"])), reply(says("Yes."))]
+    )
+    page = json.dumps(SITE)
+    (act,) = await ask(client, page=page)
+    assert [c["arguments"] for c in act["calls"]] == [{"paths": ["/cv", "/projects"]}]
+
+    done = [{"call_id": "c1", "name": "read_pages", "result": "Page /cv", "failed": False}]
+    carry_on = {"steps": json.dumps(act["steps"]), "results": json.dumps(done)}
+    assert await ask(client, page=page, **carry_on) == [{"type": "text", "text": "Yes."}]
+    result = json.loads(gemini.calls[1].request.content)["input"][-1]
+    assert result["result"][0]["text"] == "Page /cv"
+
+
+@pytest.mark.usefixtures("chat_on")
+@respx.mock
+async def test_after_three_reads_it_can_still_act_but_not_read(client: httpx.AsyncClient) -> None:
+    gemini = respx.post(URL).mock(return_value=reply(says("Enough.")))
+    read = {"type": "function_call", "id": "c", "name": "read_pages", "arguments": {"paths": []}}
+    for times in (2, 3):
+        await ask(client, page=json.dumps(SITE), steps=json.dumps([read] * times))
+    before, after = (offered(call.request) for call in gemini.calls)
+    assert before - after == {"read_pages"}
+
+
+@pytest.mark.usefixtures("chat_on")
+@respx.mock
+async def test_an_older_copy_of_the_site_still_works(client: httpx.AsyncClient) -> None:
+    """It sends every page's words, and doesn't know how to read more."""
+    gemini = respx.post(URL).mock(return_value=reply(says("Yes.")))
+    pages = [
+        {"path": "/", "text": "Hi", "open": True},
+        {"path": "/cv", "text": "£5", "open": False},
+    ]
+    await ask(client, page=json.dumps({"pages": pages}))
+    request = gemini.calls[0].request
+    assert "read_pages" not in offered(request)
+    text = json.loads(request.content)["input"][-1]["content"][0]["text"]
+    assert '"open": {"path": "/", "text": "Hi"' in text
+    assert '"read": [{"path": "/cv", "text": "£5"' in text
 
 
 @pytest.mark.usefixtures("chat_on")
@@ -339,10 +391,10 @@ async def test_a_visitor_cannot_run_sql(client: httpx.AsyncClient) -> None:
 
     start = 'data: {"type": "model", "again": false}\n\n'  # never says which model
     assert response.text == start * 2 + 'data: {"type": "text", "text": "I can\'t."}\n\n'
-    first, second = (json.loads(c.request.content) for c in gemini.calls)
-    offered = {tool.get("name", tool["type"]) for tool in first["tools"]}
-    assert offered.isdisjoint({"run_sql", "show_chart", "show_transaction", "code_execution"})
-    assert second["input"][-1]["is_error"]
+    first, second = (c.request for c in gemini.calls)
+    private = {"run_sql", "show_chart", "show_transaction", "code_execution"}
+    assert offered(first).isdisjoint(private)
+    assert json.loads(second.content)["input"][-1]["is_error"]
 
 
 @pytest.mark.usefixtures("visitors_on")

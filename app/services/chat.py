@@ -6,11 +6,15 @@ the browser an instruction; Python runs on Google's machines.
 
 Visitors get the same loop without that login: a guide to the site with no data tools.
 
-Clicking and typing need an answer from the browser. For those the stream ends with an `act` event
-holding the calls and the steps so far; the browser does them and asks again with the results.
+A question comes with the open page's words and a list of the others, which the AI can ask to read.
+
+Reading, clicking and typing need an answer from the browser. For those the stream ends with an
+`act` event holding the calls and the steps so far; the browser does them and asks again with the
+results.
 """
 
 import json
+from collections import Counter
 from collections.abc import AsyncGenerator
 from datetime import date
 from typing import Any
@@ -31,6 +35,7 @@ from app.services.chat_prompts import GUIDE, OWNER
 MAX_REPLIES = 8  # model requests for one question, so it can't loop through the daily allowance
 MAX_VISITOR_REPLIES = 3  # the same for a visitor, whose tools need no more
 MAX_ACTIONS = 10  # looks, clicks and the like on the page for one question
+MAX_READS = 3  # times it can ask for other pages' words, any number at once
 HISTORY_TURNS = 10
 
 type Part = dict[str, Any]  # one piece of the answer, as the page receives it
@@ -53,7 +58,7 @@ _DAY = {"type": "string", "description": "YYYY-MM-DD"}
 _OPEN_PAGE = _tool(
     "open_page",
     "Go to another page of the site.",
-    path={"type": "string", "description": "A path from the list of pages, e.g. /cv"},
+    path={"type": "string", "description": "A path from `pages`, e.g. /cv"},
 )
 
 OWNER_TOOLS = [
@@ -84,13 +89,22 @@ OWNER_TOOLS = [
 
 GUIDE_TOOLS = [
     _OPEN_PAGE,
-    _tool("ask_for_pin", "Show the button that lets Leo, and only Leo, unlock the bank data."),
+    _tool("ask_for_pin", "Show Leo, and only Leo, the way to the bank data."),
 ]
 
 _NUMBER = {"type": "integer", "description": "The control's number, from the latest look."}
 
-# Done by the browser, which sends back what happened.
-BROWSER_TOOLS = [
+# These are done by the browser, which sends back what happened.
+READ_PAGES = _tool(
+    "read_pages",
+    "Get the words of other pages of the site, out of sight. Ask for every page you need at once.",
+    paths={
+        "type": "array",
+        "items": {"type": "string"},
+        "description": 'Paths from `pages`, e.g. ["/cv", "/projects/pennypinch"]',
+    },
+)
+ACTION_TOOLS = [
     _tool(
         "scroll_to",
         "Scroll to anything on any page, opening that page first if needed.",
@@ -116,7 +130,7 @@ BROWSER_TOOLS = [
         option={"type": "string", "description": "The option's exact text."},
     ),
 ]
-BROWSER_NAMES = {tool["name"] for tool in BROWSER_TOOLS}
+ACTION_NAMES = {tool["name"] for tool in ACTION_TOOLS}
 
 
 async def answer(
@@ -133,10 +147,9 @@ async def answer(
     steps = asked.steps + [
         _result(r.name, r.call_id, r.result, failed=r.failed) for r in asked.results
     ]
-    acted = sum(_is_call(step) and step["name"] in BROWSER_NAMES for step in asked.steps)
-    may_act = acted < MAX_ACTIONS
-    if may_act:
-        tools = tools + BROWSER_TOOLS
+    browser_tools = _browser_tools(asked)
+    browser_names = {tool["name"] for tool in browser_tools}
+    tools = tools + browser_tools
     try:
         for _ in range(max_replies):
             calls: list[dict[str, Any]] = []
@@ -156,7 +169,7 @@ async def answer(
                         calls = [s for s in new_steps if _is_call(s)]
             if not calls:
                 return
-            for_browser = [c for c in calls if may_act and c["name"] in BROWSER_NAMES]
+            for_browser = [c for c in calls if c["name"] in browser_names]
             for call in calls:
                 if call in for_browser:
                     continue
@@ -173,6 +186,17 @@ async def answer(
         yield {"type": "error", "message": "That took too many steps. Try a narrower question."}
     except GeminiError as exc:
         yield {"type": "error", "message": str(exc)}
+
+
+def _browser_tools(asked: ChatIn) -> list[dict[str, Any]]:
+    """What the browser can still be asked to do for this question."""
+    done = Counter(step["name"] for step in asked.steps if _is_call(step))
+    tools = []
+    if "read" in asked.page and done["read_pages"] < MAX_READS:
+        tools.append(READ_PAGES)
+    if sum(done[name] for name in ACTION_NAMES) < MAX_ACTIONS:
+        tools += ACTION_TOOLS
+    return tools
 
 
 def _is_call(step: dict[str, Any]) -> bool:
@@ -199,11 +223,24 @@ def _conversation(asked: ChatIn) -> list[dict[str, Any]]:
         steps.append(_said("user_input", turn.question))
         if turn.answer:
             steps.append(_said("model_output", turn.answer))
-    now = f"Today is {date.today():%A %d %B %Y}. The site: {json.dumps(asked.page)}"
+    site = json.dumps(_site(asked.page), ensure_ascii=False)
+    now = f"Today is {date.today():%A %d %B %Y}. The site: {site}"
     queries = [t.model_dump(include={"question", "sql"}) for t in past if t.sql]
     if queries:
         now += f" The queries behind your earlier answers: {json.dumps(queries)}"
     return [*steps, _said("user_input", f"{asked.question}\n\n[{now}]")]
+
+
+def _site(page: dict[str, Any]) -> dict[str, Any]:
+    """What the site shows. A copy of the site from before read_pages sends every page's words in
+    one list, so those are sorted into the open page and the ones already read."""
+    if "read" in page or "pages" not in page:
+        return page
+    pages = page["pages"]
+    return {
+        "open": next((p for p in pages if p.get("open")), None),
+        "read": [p for p in pages if not p.get("open")],
+    }
 
 
 def _said(who: str, text: str) -> dict[str, Any]:
@@ -243,7 +280,7 @@ def _run_guide_tool(call: dict[str, Any]) -> tuple[list[Part], Any, bool]:
         case "open_page", {"path": str(path)}:
             return [{"type": "page", "show": "page", "path": path}], f"Opened {path}.", False
         case "ask_for_pin", _:
-            return [{"type": "pin"}], "The button is under your answer. Say it's private.", False
+            return [{"type": "pin"}], "The way in is under your answer. Say it's private.", False
     return [], "There is no such tool, or its arguments are wrong.", True
 
 

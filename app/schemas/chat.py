@@ -28,6 +28,6 @@ class ChatIn(BaseModel):
 
     question: str = Field(min_length=1, max_length=2000)
     history: Json[list[PastTurn]] = []
-    page: Json[dict] = {}  # what the page is showing, passed on to the AI as it is
+    page: Json[dict] = {}  # the open page, the list of pages and any read before, for the AI
     steps: Json[list[dict]] = []
     results: Json[list[PageResult]] = []

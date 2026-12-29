@@ -27,7 +27,7 @@ router = APIRouter(tags=["Chat"])
 public_router = APIRouter(tags=["Public"])
 
 VISITOR_REQUESTS_AN_HOUR = 40  # each; a question that presses things takes several
-MAX_VISITOR_CHARS = 300_000  # ten looks at a page and the site's text fit well inside
+MAX_VISITOR_CHARS = 300_000  # ten looks at a page and every page's words fit inside
 
 
 @dataclass
