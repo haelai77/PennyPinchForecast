@@ -266,6 +266,9 @@ class Tracker:
             monday += timedelta(days=7)
         first = self.today if this_week else monday
         sunday = monday + timedelta(days=6)
+        # Nothing counts before the year begins, so December isn't a month to finish things in.
+        begin = max(first, self.start)
+        end = max(sunday, begin)
         habits = {h.id: h for h in self.habits}
 
         def due(a: Action) -> date | None:
@@ -275,7 +278,7 @@ class Tracker:
                     return deadline(a.when, self.year)
                 case Often.DAY:
                     return None
-            return self.bounds(a, sunday if self.is_done(a, first) else first)[1] - ONE_DAY
+            return self.bounds(a, end if self.is_done(a, begin) else begin)[1] - ONE_DAY
 
         def describe(a: Action) -> dict[str, Any]:
             by, habit, every = due(a), habits.get(a.id), often(a.when)
@@ -285,7 +288,7 @@ class Tracker:
                 "type": a.type,
                 "timing": a.when or None,
                 "repeats": None if every is Often.ONCE else every,
-                "still_to_do": started and not (self.is_done(a, first) and self.is_done(a, sunday)),
+                "still_to_do": started and not (self.is_done(a, begin) and self.is_done(a, end)),
                 "due": by,
                 "weeks_left": max(0, (by - monday).days // 7 + 1) if by else None,
                 "last_4_weeks": f"{habit.done} of {habit.out_of}" if habit else None,

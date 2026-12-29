@@ -382,10 +382,16 @@ def test_this_week_leaves_out_what_is_done() -> None:
 
 
 def test_this_week_across_the_new_year() -> None:
-    """Tuesday 29 December to Sunday 3 January 2027: nothing is done, and nothing breaks."""
+    """Tuesday 29 December to Sunday 3 January: a monthly to do is January's, not December's."""
     t = on(date(2026, 12, 29))
     assert t.week_plan(this_week=True)["plan_for"]["to"] == date(2027, 1, 3)
-    assert planned(t, True)["garden-water"]["still_to_do"]
+    found = planned(t, True)
+    assert found["garden-water"]["still_to_do"]
+    assert (found["garden-feed"]["due"], found["garden-feed"]["weeks_left"]) == (
+        date(2027, 1, 31),
+        5,
+    )
+    assert found["garden-mow"]["due"] == date(2027, 1, 3)
 
 
 def test_each_action_says_what_a_planner_needs() -> None:
