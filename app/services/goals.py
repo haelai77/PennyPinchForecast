@@ -257,11 +257,14 @@ class Tracker:
             ],
         )
 
-    # --- the download
+    # --- planning a week
 
-    def week_plan(self) -> dict[str, Any]:
-        """Everything an AI needs to plan a week: the next one to start, or this one on a Monday."""
-        monday = self.today + timedelta(days=-self.today.weekday() % 7)
+    def week_plan(self, this_week: bool = False) -> dict[str, Any]:
+        """Everything an AI needs to plan next week, or what's left of this one."""
+        monday = self.today - timedelta(days=self.today.weekday())
+        if not this_week:
+            monday += timedelta(days=7)
+        first = self.today if this_week else monday
         sunday = monday + timedelta(days=6)
         habits = {h.id: h for h in self.habits}
 
@@ -272,7 +275,7 @@ class Tracker:
                     return deadline(a.when, self.year)
                 case Often.DAY:
                     return None
-            return self.bounds(a, sunday if self.is_done(a, monday) else monday)[1] - ONE_DAY
+            return self.bounds(a, sunday if self.is_done(a, first) else first)[1] - ONE_DAY
 
         def describe(a: Action) -> dict[str, Any]:
             by, habit, every = due(a), habits.get(a.id), often(a.when)
@@ -282,8 +285,7 @@ class Tracker:
                 "type": a.type,
                 "timing": a.when or None,
                 "repeats": None if every is Often.ONCE else every,
-                "still_to_do": started
-                and not (self.is_done(a, monday) and self.is_done(a, sunday)),
+                "still_to_do": started and not (self.is_done(a, first) and self.is_done(a, sunday)),
                 "due": by,
                 "weeks_left": max(0, (by - monday).days // 7 + 1) if by else None,
                 "last_4_weeks": f"{habit.done} of {habit.out_of}" if habit else None,
@@ -293,7 +295,7 @@ class Tracker:
         return {
             "title": f"Goals for {self.year}",
             "exported_on": self.today,
-            "plan_for": {"from": monday, "to": sunday},
+            "plan_for": {"from": first, "to": sunday},
             "notes": PLAN_NOTES,
             "areas": [
                 {
@@ -350,7 +352,13 @@ async def my_goals(session: AsyncSession, today: date) -> GoalsOut:
     """Everything, for me."""
     t = await load_tracker(session, today)
     areas = [t.area_out(area) for area in t.plan.areas]
-    return GoalsOut(year=t.year, goal=t.plan.goal, areas=areas, progress=t.progress())
+    return GoalsOut(
+        year=t.year,
+        goal=t.plan.goal,
+        areas=areas,
+        progress=t.progress(),
+        planner=t.plan.planner,
+    )
 
 
 async def public_goals(session: AsyncSession, today: date) -> PublicGoalsOut:

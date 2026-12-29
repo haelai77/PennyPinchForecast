@@ -5,7 +5,7 @@ no tick, date or habit of mine is in them: only the rings' totals.
 """
 
 from collections import Counter
-from datetime import date
+from datetime import date, time
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -13,6 +13,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -75,11 +76,48 @@ class Area(_Strict):
         return self
 
 
+Weekday = Annotated[int, Field(ge=0, le=6)]  # Monday is 0
+
+
+class Work(_Strict):
+    """When I'm at work."""
+
+    days: list[Weekday] = [0, 1, 2, 3, 4]
+    start: time = time(9)
+    end: time = time(17)
+    commute: Annotated[int, Field(ge=0, le=120)] = 0  # minutes each way
+    first: date | None = None  # the year's first and last days of work
+    last: date | None = None
+    bank_holidays_off: bool = True
+
+    @field_serializer("start", "end")
+    def _to_the_minute(self, at: time) -> str:
+        """As a time box on the page wants it: 09:00."""
+        return f"{at:%H:%M}"
+
+
+class Climbing(_Strict):
+    """The two days I'd rather climb on."""
+
+    first: Weekday = 3
+    second: Weekday | Literal["weekend"] = "weekend"  # whichever of its days has more room
+    hours: Annotated[float, Field(ge=0.5, le=5)] = 2
+
+
+class Planner(_Strict):
+    """What "Plan my week" starts with. Changes are kept in the browser; visitors never get this."""
+
+    work: Work = Work()
+    climbing: Climbing = Climbing()
+    rules: list[Text] = []
+
+
 class Plan(_Strict):
     """A year's goals: the middle square and the eight around it."""
 
     goal: Text
     areas: Annotated[list[Area], Field(min_length=8, max_length=8)]
+    planner: Planner = Planner()
 
     @model_validator(mode="after")
     def _ids_are_unique(self) -> "Plan":
@@ -181,6 +219,7 @@ class GoalsOut(BaseModel):
     goal: str
     areas: list[AreaOut]
     progress: Progress
+    planner: Planner
 
 
 class TickIn(BaseModel):

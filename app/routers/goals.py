@@ -2,7 +2,7 @@
 
 import json
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException
@@ -61,10 +61,12 @@ async def tick(body: Annotated[TickIn, Form()], session: Session, today: Today) 
 
 
 @router.get("/plan")
-async def week_plan(session: Session, today: Today) -> Response:
-    """The coming week as JSON, for an AI to plan my calendar from."""
+async def week_plan(
+    session: Session, today: Today, week: Literal["this", "next"] = "next"
+) -> Response:
+    """A week as JSON, for an AI to plan my calendar from: next week, or the rest of this one."""
     try:
-        plan = (await service.load_tracker(session, today)).week_plan()
+        plan = (await service.load_tracker(session, today)).week_plan(week == "this")
     except service.NoGoals:
         raise NOT_LOADED from None
     name = f"goals-week-{plan['plan_for']['from']}.json"

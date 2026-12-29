@@ -339,12 +339,12 @@ def test_a_habit_that_starts_later_is_not_missed_before_then() -> None:
         assert (found and found.out_of) == out_of
 
 
-# --- the download
+# --- planning a week
 
 
-def planned(t: Tracker) -> dict[str, dict[str, Any]]:
-    """The download's actions by id."""
-    plan = t.week_plan()
+def planned(t: Tracker, this_week: bool = False) -> dict[str, dict[str, Any]]:
+    """The planned week's actions by id."""
+    plan = t.week_plan(this_week)
     ids = [a.id for area in t.areas for a in area.actions]
     return dict(zip(ids, (a for area in plan["areas"] for a in area["actions"]), strict=True))
 
@@ -353,7 +353,7 @@ def planned(t: Tracker) -> dict[str, dict[str, Any]]:
     ("today", "monday"),
     [
         (date(2027, 6, 13), date(2027, 6, 14)),  # a Sunday: tomorrow
-        (date(2027, 6, 14), date(2027, 6, 14)),  # a Monday: today
+        (date(2027, 6, 14), date(2027, 6, 21)),  # a Monday: a week on
         (date(2027, 6, 15), date(2027, 6, 21)),
         (date(2026, 12, 29), date(2027, 1, 4)),
     ],
@@ -362,6 +362,30 @@ def test_the_week_it_plans(today: date, monday: date) -> None:
     plan = on(today).week_plan()
     assert plan["plan_for"] == {"from": monday, "to": monday + 6 * ONE_DAY}
     assert plan["exported_on"] == today
+
+
+@pytest.mark.parametrize("today", [date(2027, 6, 14), date(2027, 6, 16), date(2027, 6, 20)])
+def test_the_rest_of_this_week(today: date) -> None:
+    plan = on(today).week_plan(this_week=True)
+    assert plan["plan_for"] == {"from": today, "to": date(2027, 6, 20)}
+
+
+def test_this_week_leaves_out_what_is_done() -> None:
+    """On Wednesday 16 June, with this week's mowing done and the garden watered today."""
+    found = planned(
+        on(WEDNESDAY, {"garden-mow": [date(2027, 6, 14)], "garden-water": [WEDNESDAY]}), True
+    )
+    assert not found["garden-mow"]["still_to_do"]
+    assert found["garden-water"]["still_to_do"]  # it comes round again tomorrow
+    # Due 30 June: this week, next week and the one it's in.
+    assert found["garden-feed"]["weeks_left"] == 3
+
+
+def test_this_week_across_the_new_year() -> None:
+    """Tuesday 29 December to Sunday 3 January 2027: nothing is done, and nothing breaks."""
+    t = on(date(2026, 12, 29))
+    assert t.week_plan(this_week=True)["plan_for"]["to"] == date(2027, 1, 3)
+    assert planned(t, True)["garden-water"]["still_to_do"]
 
 
 def test_each_action_says_what_a_planner_needs() -> None:

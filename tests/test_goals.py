@@ -210,6 +210,24 @@ async def test_the_week_plan(client: AsyncClient, goals: None) -> None:
     assert len(body["areas"]) == 8 and all(len(a["actions"]) == 8 for a in body["areas"])
 
 
+async def test_the_rest_of_this_week(client: AsyncClient, goals: None) -> None:
+    body = (await client.get("/api/goals/plan?week=this")).json()
+    assert body["plan_for"] == {"from": "2027-06-16", "to": "2027-06-20"}
+    assert (await client.get("/api/goals/plan?week=last")).status_code == 422
+
+
+async def test_the_planner_is_mine_alone(client: AsyncClient, session: AsyncSession) -> None:
+    """What the planner starts with comes from the file, with plain values for the rest."""
+    planner = {"work": {"end": "15:45", "commute": 35}, "rules": ["Never on a full moon"]}
+    plan = make_plan() | {"planner": planner}
+    await save_plan(session, 2027, Plan.model_validate(plan))
+    mine = (await client.get("/api/goals")).json()["planner"]
+    assert mine["work"]["start"] == "09:00" and mine["work"]["end"] == "15:45"
+    assert mine["work"]["days"] == [0, 1, 2, 3, 4] and mine["climbing"]["second"] == "weekend"
+    public = (await client.get("/api/public/goals")).text
+    assert not any(word in public for word in ("planner", "15:45", "full moon", "commute"))
+
+
 # --- ticking
 
 
