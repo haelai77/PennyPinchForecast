@@ -27,7 +27,7 @@ backups/
 *.log
 
 # Downloaded model files (scripts/download_chronos.py)
-models/
+/models/
 
 # Editors and generated output
 .idea/
