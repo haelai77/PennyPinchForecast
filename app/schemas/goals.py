@@ -58,7 +58,7 @@ class Aim(_Timed):
 
 
 class Area(_Strict):
-    """Eight actions around one aim. Private unless it says `visible`."""
+    """Up to eight actions around one aim. Private unless it says `visible`."""
 
     name: Text
     sign: Annotated[str, StringConstraints(min_length=1, max_length=2)]  # its Chinese character
@@ -66,7 +66,7 @@ class Area(_Strict):
     public_name: Text = "Private"  # what visitors see in its place while it's private
     aim: Aim | Id  # words of its own, or the id of the action that is the goal
     count_goals: Text | None = None  # a ring of its own, counting the goals reached
-    actions: Annotated[list[Action], Field(min_length=8, max_length=8)]
+    actions: Annotated[list[Action], Field(min_length=1, max_length=8)]
 
     @model_validator(mode="after")
     def _aim_is_here(self) -> "Area":

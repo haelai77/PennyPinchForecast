@@ -356,6 +356,7 @@ BREAKS: dict[str, Callable[[dict[str, Any]], object]] = {
     "nine actions": lambda p: p["areas"][0]["actions"].append(
         {"id": "ninth", "text": "Ninth", "type": "todo"}
     ),
+    "no actions": lambda p: p["areas"][2].update(actions=[]),
     "aim of another area": lambda p: p["areas"][0].update(aim="kitchen-pie"),
     "no year": lambda p: p.pop("year"),
 }
@@ -371,6 +372,12 @@ async def test_a_broken_file_is_refused(tmp_path: Path, break_it: Callable) -> N
     file.write_text(json.dumps(plan))
     with pytest.raises(ValueError):
         read_plan(file)
+
+
+def test_an_area_can_have_fewer_than_eight() -> None:
+    plan = make_plan()
+    del plan["areas"][0]["actions"][0]
+    assert len(Plan.model_validate(plan).areas[0].actions) == 7
 
 
 def load(file: Path, plan: dict[str, Any]) -> subprocess.CompletedProcess[str]:
