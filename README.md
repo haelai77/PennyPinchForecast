@@ -116,7 +116,7 @@ To put it online through Cloudflare:
 1. In Zero Trust, create a tunnel and put its token in `.env` as `TUNNEL_TOKEN`.
 2. Create Access applications on your hostname: **Allow** your email on `/api` and `/docs`, and **Bypass** on `/api/public`.
 3. Only then add the tunnel's public hostname, pointing at `http://api:8000`.
-4. Set `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` in `.env`, and add `https://<hostname>/api/connections/truelayer/callback` as a redirect URI in the TrueLayer Console.
+4. Set `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` in `.env`, and `API_URL` to `https://<hostname>` (the default is the live one). Add `https://<hostname>/api/connections/truelayer/callback` as a redirect URI in the TrueLayer Console.
 
 ```bash
 docker compose --profile tunnel up -d

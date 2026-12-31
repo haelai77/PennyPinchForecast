@@ -141,7 +141,7 @@ async def test_start_sets_a_locked_down_state_cookie(client):
 
 
 async def test_cookie_is_secure_when_redirect_uri_is_https(client, override_settings):
-    override_settings(truelayer_redirect_uri="https://finance.example.com/callback")
+    override_settings(api_url="https://finance.example.com")
 
     response = await client.get(START)
 

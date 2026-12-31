@@ -20,7 +20,9 @@ class Settings(BaseSettings):
     app_name: str = "PennyPinchForcast"
     truelayer_client_id: str = ""
     truelayer_client_secret: SecretStr = SecretStr("")
-    truelayer_redirect_uri: str = "https://console.truelayer.com/redirect-page"
+    # Where browsers reach this API: banks send me back to it after I approve a connection, so its
+    # callback must be a redirect URI in the TrueLayer Console. Local: http://localhost:8000.
+    api_url: str = "https://api.leo-j-lai.dev"
     # SQLAlchemy URL using the psycopg driver, e.g. postgresql+psycopg://user:pw@host:5432/db
     database_url: SecretStr = SecretStr("")
     # Fernet key used to encrypt bank tokens before they are stored.
@@ -61,6 +63,11 @@ class Settings(BaseSettings):
     # The frontend's origins: they may read the API from the browser (CORS), and GET /api/login may
     # send the browser back to them (no open redirect). JSON list in .env.
     frontend_origins: list[str] = ["http://localhost:5173", "https://leo-j-lai.dev"]
+
+    @property
+    def truelayer_redirect_uri(self) -> str:
+        """The callback in app/routers/connections.py, as TrueLayer must be given it."""
+        return f"{self.api_url}/api/connections/truelayer/callback"
 
     @field_validator("reveal_pin")
     @classmethod

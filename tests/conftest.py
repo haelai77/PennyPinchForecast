@@ -70,7 +70,7 @@ os.environ.update(
     TOKEN_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     TRUELAYER_CLIENT_ID="test-client-id",
     TRUELAYER_CLIENT_SECRET="test-client-secret",
-    TRUELAYER_REDIRECT_URI="http://test/api/connections/truelayer/callback",
+    API_URL="http://test",
     # Never reach a real Trading 212 account from tests, whatever .env contains.
     TRADING212_API_KEY="",
     TRADING212_API_SECRET="",
