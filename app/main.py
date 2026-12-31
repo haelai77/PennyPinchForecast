@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.core.access import require_access
+from app.core.access import require_access, require_own_site
 from app.core.config import get_settings
 from app.core.crypto import get_fernet
 from app.core.db import dispose_engine, get_sessionmaker
@@ -91,8 +91,9 @@ async def health() -> dict[str, str]:
 def create_app() -> FastAPI:
     """Build the FastAPI app: routers, error handlers and log redaction.
 
-    Everything with data is under /api and needs a Cloudflare Access token. /api/public holds what
-    logged-out visitors may see, and /health stays open for Docker's health check.
+    Everything with data is under /api: it needs a Cloudflare Access token and refuses requests
+    from other websites' pages. /api/public holds what logged-out visitors may see, and /health
+    stays open for Docker's health check.
     """
     settings = get_settings()
     logging.basicConfig()
@@ -102,7 +103,9 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.frontend_origins, allow_credentials=True
     )
-    protected = APIRouter(prefix="/api", dependencies=[Depends(require_access)])
+    protected = APIRouter(
+        prefix="/api", dependencies=[Depends(require_access), Depends(require_own_site)]
+    )
     for router in (
         connections_router,
         sync_router,

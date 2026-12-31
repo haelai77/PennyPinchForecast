@@ -10,7 +10,6 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.access import require_own_site
 from app.core.db import get_session
 from app.schemas.goals import GoalsOut, Progress, PublicGoalsOut, TickIn
 from app.services import goals as service
@@ -47,7 +46,7 @@ async def my_goals(session: Session, today: Today) -> GoalsOut:
         raise NOT_LOADED from None
 
 
-@router.post("/ticks", dependencies=[Depends(require_own_site)])
+@router.post("/ticks")
 async def tick(body: Annotated[TickIn, Form()], session: Session, today: Today) -> Progress:
     """Tick or untick an action for today or yesterday; answers with the new progress.
 

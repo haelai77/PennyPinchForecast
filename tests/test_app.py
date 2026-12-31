@@ -89,3 +89,20 @@ async def test_only_the_frontend_may_read_answers_from_the_browser(client, origi
     response = await client.get("/health", headers={"Origin": origin})
 
     assert response.headers.get("access-control-allow-origin") == allowed
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "path", ["/sync", "/portfolio/rebuild", "/reveal", "/chat", "/goals/ticks"]
+)
+async def test_another_website_cannot_send_commands_with_my_login(client, path):
+    response = await client.post(f"/api{path}", headers={"Origin": "https://evil.example"})
+
+    assert response.status_code == 403
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("headers", [{"Origin": "https://leo-j-lai.dev"}, {}])
+async def test_my_own_site_and_opened_addresses_still_work(client, headers):
+    """Opening an address (the login, the banks' way back) sends no Origin."""
+    assert (await client.get("/api/session", headers=headers)).status_code == 204
