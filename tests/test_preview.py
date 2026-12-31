@@ -46,8 +46,8 @@ async def test_the_preview_draws_the_page_without_amounts_or_names(client, sessi
     body = (await client.get("/api/public/preview")).json()
 
     assert [(a["bank"], a["share"]) for a in body["accounts"]] == [
-        ("Chase", 75),
-        ("first direct", 25),
+        ("Bank 1", 75),
+        ("Bank 2", 25),
     ]
     # Rent leaves the current account the day after today; salary arrives on the 28th. The £10
     # phone bill is under a tenth of the salary, so it isn't big.
@@ -59,8 +59,18 @@ async def test_the_preview_draws_the_page_without_amounts_or_names(client, sessi
     assert body["transaction_count"] == 18
     # None of the real figures, names or dates appear anywhere in it.
     text = json.dumps({k: v for k, v in body.items() if k != "synced_at"})
-    for private in ("800", "2000", "1000", "3000", "Everyday", "Rainy Day", "Phone", "2026-"):
-        assert private not in text
+    private = ["800", "2000", "1000", "3000", "Everyday", "Rainy Day", "Phone", "2026-"]
+    for word in [*private, "Chase", "first direct"]:
+        assert word not in text
+
+
+async def test_accounts_at_the_same_bank_share_its_number(client, session):
+    for bank, name in [("Chase", "Daily"), ("Chase", "Saver"), ("first direct", "Bills")]:
+        await add_account(session, bank=bank, name=name)
+
+    body = (await client.get("/api/public/preview")).json()
+
+    assert [a["bank"] for a in body["accounts"]] == ["Bank 1", "Bank 1", "Bank 2"]
 
 
 async def test_the_forecast_keeps_its_shape_on_a_0_to_1_scale(client, session):

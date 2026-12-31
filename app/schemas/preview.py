@@ -1,7 +1,7 @@
 """Response model for GET /public/preview: what logged-out visitors may see.
 
-Shapes, shares, counts and timing only. No amount, balance, payee, description, account name or
-date leaves through here, so the page can draw every chart with stand-in numbers.
+Shapes, shares, counts and timing only. No amount, balance, payee, description, bank, account name
+or date leaves through here, so the page can draw every chart with stand-in numbers.
 """
 
 from datetime import datetime
@@ -12,9 +12,9 @@ from app.schemas.forecast import ForecastPreviewOut
 
 
 class AccountPreview(BaseModel):
-    """One account: its bank and type, and its whole-percent share of the total."""
+    """One account: its bank's number and type, and its whole-percent share of the total."""
 
-    bank: str
+    bank: str  # "Bank 1", "Bank 2"...: the same for accounts at the same bank
     kind: str  # "account" or "investment"
     account_type: str | None  # e.g. TRANSACTION, SAVINGS
     share: int  # 0-100

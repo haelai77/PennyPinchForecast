@@ -35,6 +35,9 @@ async def build_preview(session: AsyncSession) -> PreviewOut:
     rows = await accounts_repo.list_accounts(session)
     shares = _shares([row.balance.current if row.balance else Decimal(0) for row in rows])
     index = {row.account.id: i for i, row in enumerate(rows)}
+    banks: dict[str, str] = {}  # which banks I use stays private
+    for row in rows:
+        banks.setdefault(row.bank, f"Bank {len(banks) + 1}")
 
     try:
         forecast = await cached_forecast(session, DEFAULT_DAYS, DEFAULT_CURRENCY)
@@ -57,7 +60,7 @@ async def build_preview(session: AsyncSession) -> PreviewOut:
         forecast=shape,
         accounts=[
             AccountPreview(
-                bank=row.bank,
+                bank=banks[row.bank],
                 kind=row.account.kind,
                 account_type=row.account.account_type,
                 share=share,
